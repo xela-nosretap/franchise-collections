@@ -162,9 +162,10 @@ to specify the intended sequence.
   collection changes, and errors.
 - Do not log Plex tokens, webhook secrets, or other credentials.
 
-Python's `TimedRotatingFileHandler` with daily rotation and 30 backups
-is a suitable starting point. Confirm its backup naming and retention
-behaviour in the container.
+Keep logs in persistent storage and retain files for 30 days. The
+implementation currently creates one UTC-dated, numbered log file per
+application start (for example, `franchise-manager 2026-12-16 1.log`),
+then removes expired files at startup.
 
 ## 3. Event-driven operation
 
@@ -605,3 +606,8 @@ user has started, excluding collections labelled `ignoreFranchises`.
   The application does not attempt an unverified visibility write.
 - Plex writes are disabled by default, capped by `max_changes`, and
   limited to membership diffs on the named output collection.
+- Each startup and refresh currently re-reads collection membership,
+  labels, and watched state from Plex. A future configurable cache TTL
+  may reduce repeated topology reads, but cached collection labels and
+  membership could remain stale until expiry; a manual refresh should
+  force a fresh scan.

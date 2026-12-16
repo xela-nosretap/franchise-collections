@@ -6,7 +6,7 @@ Maintains one Plex movie collection containing the next eligible unwatched movie
 
 1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to a Plex token belonging to the account whose watched state should drive recommendations. Set `WEBHOOK_SECRET` to a long random value.
 2. Edit `config.yaml` with your Plex server URL and Movies library. The token is deliberately account scoped: `isWatched` is evaluated in the Plex session opened with this token.
-3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up --build` and review the plan in `logs/franchise-collection.log`.
+3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up` and review the plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file.
 4. Verify the recommendations and Plex account context, then set `dry_run: false` to enable collection updates.
 
 The initial version supports exactly one enabled account. `accounts[].token_env` selects the account token. Set `accounts[].user_id` to filter webhook events by Plex account ID. For a managed Home user, use a token/session verified for that managed user; this app does not switch Home users itself.
@@ -55,7 +55,9 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-Port 9123 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Logs rotate daily at UTC midnight and retain up to 30 rotated files plus the active file. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
+Port 9123 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Each application/container start opens a new UTC-dated numbered log file, for example `franchise-manager 2026-12-16 1.log`; subsequent starts that same day use `2`, `3`, and so on. Files dated more than 30 days ago are removed at startup. A running container keeps writing to its startup file across webhook-triggered refreshes. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
+
+Each startup and each accepted refresh request performs a fresh Plex scan of source collections, their members, labels, and account watched state. That keeps collection label and membership edits visible on the next refresh. The application does not cache this source data in YAML: a daily snapshot could miss changes made before the next refresh. The queue coalesces bursts of webhook events; consider caching only if scan duration becomes a measured problem, with an explicit invalidation path for manual refreshes and collection changes.
 
 ## Current verification limits
 
