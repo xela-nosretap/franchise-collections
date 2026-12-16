@@ -6,7 +6,7 @@ Maintains one Plex movie collection containing the next eligible unwatched movie
 
 1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to a Plex token belonging to the account whose watched state should drive recommendations. Set `WEBHOOK_SECRET` to a long random value.
 2. Edit `config.yaml` with your Plex server URL and Movies library. The token is deliberately account scoped: `isWatched` is evaluated in the Plex session opened with this token.
-3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up --build` and review the plan in `logs/plex-franchise-manager.log`.
+3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up --build` and review the plan in `logs/franchise-collection.log`.
 4. Verify the recommendations and Plex account context, then set `dry_run: false` to enable collection updates.
 
 The initial version supports exactly one enabled account. `accounts[].token_env` selects the account token. Set `accounts[].user_id` to filter webhook events by Plex account ID. For a managed Home user, use a token/session verified for that managed user; this app does not switch Home users itself.
@@ -31,10 +31,10 @@ Custom entries accept Plex rating keys as numbers or `id:<ratingKey>` strings, o
 
 ## Webhooks and manual refresh
 
-Configure Plex to send webhooks to `http(s)://HOST:8765/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` triggers a refresh. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
+Configure Plex to send webhooks to `http(s)://HOST:9123/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` triggers a refresh. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
 
 ```sh
-curl -X POST http://HOST:8765/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
+curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
 ```
 
 Both endpoints require the secret. Keep this service on a trusted network or behind a reverse proxy with suitable access controls. Do not publish the webhook URL or secret. Plex webhooks require Plex Pass for the server owner/admin, are configured per Plex account, and may not cover manual watch-state edits.
@@ -55,7 +55,7 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-Port 8765 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Logs rotate daily at UTC midnight and retain up to 30 rotated files plus the active file. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
+Port 9123 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Logs rotate daily at UTC midnight and retain up to 30 rotated files plus the active file. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
 
 ## Current verification limits
 

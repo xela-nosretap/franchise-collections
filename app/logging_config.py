@@ -15,7 +15,7 @@ def configure_logging(config: LoggingConfig) -> None:
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
 
     file_handler = TimedRotatingFileHandler(
-        directory / "plex-franchise-manager.log",
+        directory / "franchise-collection.log",
         when="midnight",
         interval=1,
         backupCount=max(1, config.retention_days),

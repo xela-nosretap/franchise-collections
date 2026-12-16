@@ -304,7 +304,7 @@ accounts:
 
 webhook:
   host: 0.0.0.0
-  port: 8765
+  port: 9123
   secret_env: WEBHOOK_SECRET
   debounce_seconds: 5
 
@@ -335,7 +335,7 @@ configurable rather than hard-coded.
 Proposed project layout:
 
 ```text
-plex-franchise-manager/
+franchise-collection/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .dockerignore

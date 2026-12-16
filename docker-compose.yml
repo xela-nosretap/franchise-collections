@@ -1,5 +1,5 @@
 services:
-  plex-franchise-manager:
+  franchise-collection:
     image: ghcr.io/xela-nosretap/franchise-collections:latest
     container_name: franchise-collections
     restart: unless-stopped

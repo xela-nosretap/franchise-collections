@@ -26,7 +26,7 @@ class AccountConfig:
 @dataclass(frozen=True)
 class WebhookConfig:
     host: str = "0.0.0.0"
-    port: int = 8765
+    port: int = 9123
     secret_env: str = "WEBHOOK_SECRET"
     debounce_seconds: float = 5.0
 
@@ -111,7 +111,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         ),
         webhook=WebhookConfig(
             host=str(webhook_raw.get("host", "0.0.0.0")),
-            port=int(webhook_raw.get("port", 8765)),
+            port=int(webhook_raw.get("port", 9123)),
             secret_env=str(webhook_raw.get("secret_env", "WEBHOOK_SECRET")),
             debounce_seconds=max(0.0, float(webhook_raw.get("debounce_seconds", 5))),
         ),

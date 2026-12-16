@@ -14,5 +14,5 @@ COPY config.yaml ./config.yaml
 RUN mkdir -p /app/logs && chown -R appuser:appuser /app
 
 USER appuser
-EXPOSE 8765
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8765", "--no-access-log"]
+EXPOSE 9123
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9123", "--no-access-log"]
