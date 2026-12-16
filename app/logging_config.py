@@ -43,7 +43,7 @@ def configure_logging(config: LoggingConfig) -> Path:
 
     root = logging.getLogger()
     root.setLevel(getattr(logging, config.level, logging.INFO))
-    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    formatter = logging.Formatter("%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
     file_handler.setFormatter(formatter)
     stream_handler = logging.StreamHandler()

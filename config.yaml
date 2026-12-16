@@ -23,7 +23,10 @@ settings:
   # Collections below this size are skipped. Set to 1 to include single-movie collections.
   minimum_collection_size: 2
   dry_run: true
-  max_changes: 50
+  # Cap the combined row, keeping the franchises watched most recently.
+  max_collection_items: 10
+  # Promote the output collection to Home when dry_run is disabled.
+  publish_home: false
 
 ordering:
   default: release_date

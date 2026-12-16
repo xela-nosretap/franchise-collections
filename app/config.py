@@ -37,7 +37,8 @@ class SettingsConfig:
     output_collection: str = "Continue Watching - Franchises"
     minimum_collection_size: int = 2
     dry_run: bool = True
-    max_changes: int = 50
+    max_collection_items: int | None = 10
+    publish_home: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,8 +95,11 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raise ValueError("ordering.default must be 'release_date' or 'title'")
     if int(settings_raw.get("minimum_collection_size", 2)) < 1:
         raise ValueError("minimum_collection_size must be at least 1")
-    if int(settings_raw.get("max_changes", 50)) < 1:
-        raise ValueError("max_changes must be at least 1")
+    # max_changes was the earlier name for the output size limit. Preserve
+    # existing mounted config files while moving to the clearer setting name.
+    max_collection_items_raw = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 50))
+    if max_collection_items_raw is not None and int(max_collection_items_raw) < 1:
+        raise ValueError("max_collection_items must be at least 1 or null")
 
     return AppConfig(
         plex=PlexConfig(
@@ -120,7 +124,8 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             output_collection=str(settings_raw.get("output_collection", "Continue Watching - Franchises")),
             minimum_collection_size=int(settings_raw.get("minimum_collection_size", 2)),
             dry_run=bool(settings_raw.get("dry_run", True)),
-            max_changes=int(settings_raw.get("max_changes", 50)),
+            max_collection_items=int(max_collection_items_raw) if max_collection_items_raw is not None else None,
+            publish_home=bool(settings_raw.get("publish_home", False)),
         ),
         ordering=OrderingConfig(default=ordering_default, custom=ordering_raw.get("custom", {}) or {}),
         logging=LoggingConfig(

@@ -68,7 +68,17 @@ class RefreshService:
                 self.last_result = result
                 self.last_error = None
                 self.plex_connected = True
-                logger.info("Refresh completed result=%s", result)
+                logger.info(
+                    "REFRESH COMPLETE | scanned=%d | recommendations=%d | capped=%d | add=%d | remove=%d | dry_run=%s | created=%s | home_published=%s",
+                    result["collections_scanned"],
+                    result["recommendation_count"],
+                    result["capped_count"],
+                    result["addition_count"],
+                    result["removal_count"],
+                    result["dry_run"],
+                    result["created"],
+                    result["published_home"],
+                )
             except Exception as exc:
                 self.last_error = str(exc)
                 logger.exception("Refresh failed reasons=%s", reason_text)
@@ -94,10 +104,12 @@ class RefreshService:
                 return {
                     "dry_run": report.dry_run,
                     "created": report.created,
-                    "additions": list(report.additions),
-                    "removals": list(report.removals),
-                    "recommendations": list(report.recommendations),
                     "collections_scanned": len(scanned),
+                    "recommendation_count": len(report.recommendations),
+                    "capped_count": report.truncated,
+                    "addition_count": len(report.additions),
+                    "removal_count": len(report.removals),
+                    "published_home": report.published_home,
                 }
             except Exception as exc:
                 last_error = exc

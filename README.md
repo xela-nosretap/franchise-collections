@@ -13,6 +13,8 @@ The initial version supports exactly one enabled account. `accounts[].token_env`
 
 The configured `minimum_collection_size` is an eligibility threshold. It defaults to 2; set it to 1 to include singleton collections. Collections with the configured `ignore_collection_label` are skipped after trimming and case-insensitive comparison.
 
+The combined output is ordered by the most recent account watch activity in each franchise: a franchise's latest Plex `lastViewedAt` among its watched films ranks it ahead of older franchises. Franchises without a Plex watch timestamp sort last; ties are alphabetical. `max_collection_items` caps the total output membership, retaining recommendations from the most recently watched franchises first. Set it to `null` for no item cap. Existing config files using the older `max_changes` key use that value as the cap automatically.
+
 ## Ordering
 
 The default order can be `release_date` or `title`. A collection-specific custom list overrides it:
@@ -43,9 +45,9 @@ The receiver acknowledges promptly and queues work. A single in-process worker d
 
 ## Safety and collection visibility
 
-Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state and ordering, computes the complete membership diff, and enforces `max_changes`. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist.
+Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state and ordering, selects at most `max_collection_items` recommendations, and computes the membership diff. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist; PlexAPI requires a seed movie for creating a regular collection, so the app removes that seed immediately when it needs to create an empty collection.
 
-Use Plex's UI to publish the output collection to the Home screen for the desired account. Visibility is not changed by the application because the available PlexAPI property is documented for reading, and the write behavior is not verified here. Homepage promotion is per Plex UI/account behavior and should be checked in the target client.
+The app can publish the output row to the Plex Home screen through PlexAPI's managed-hub visibility API. Set `settings.publish_home: true`; the setting is false by default and only applies when `dry_run` is false. Verify the result in the intended Plex client/account after the first write. PlexAPI exposes this through `collection.visibility().promoteHome()` and also supports Recommended/Shared visibility controls; only Home visibility is used here.
 
 ## Container and logs
 
@@ -61,4 +63,4 @@ Each startup and each accepted refresh request performs a fresh Plex scan of sou
 
 ## Current verification limits
 
-The implementation uses PlexAPI's account-token session for collection reads and each movie's `isWatched` property. Confirm this returns the intended account's state against the actual server before disabling dry-run. Also verify collection creation/removal and homepage visibility on a disposable collection before production writes. Plex webhook scrobble is playback-threshold based, not a general watched-state change event.
+The implementation uses PlexAPI's account-token session for collection reads, each movie's `isWatched` property, and `lastViewedAt` ordering. Confirm these account-specific values against the actual server before disabling dry-run. Also verify collection creation/removal and homepage visibility on a disposable collection before production writes. Plex webhook scrobble is playback-threshold based, not a general watched-state change event.

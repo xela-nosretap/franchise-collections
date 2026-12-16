@@ -101,9 +101,8 @@ Create and maintain exactly one output collection:
   franchise.
 - Preserve the output collection when there are temporarily no
   recommendations; empty it rather than deleting it.
-- Configure or document how to make it visible on the Plex home
-  screen. Verify whether this can be set through PlexAPI/API or must
-  be configured in Plex's UI.
+- Support opt-in Home promotion through PlexAPI's managed hub visibility
+  method, then verify the result in the intended Plex client/account.
 - Do not change the membership of any other collection when
   synchronising the output.
 
@@ -146,6 +145,11 @@ multiple films.
 Some franchises have alternate timelines, reboots, or unusual
 release/viewing orders. The custom-order mechanism must allow the user
 to specify the intended sequence.
+
+Order the combined output collection by each franchise's most recent
+watched activity for the configured account, newest first. Use the latest
+`lastViewedAt` among that franchise's watched films; missing timestamps
+sort last, with deterministic franchise-title tie-breaking.
 
 ### 2.7 Logging
 
@@ -401,10 +405,10 @@ account lookup fails, abort synchronisation and leave the existing
 output unchanged. - Calculate the complete desired output set before
 making any changes. - Compare desired membership with current output
 membership and apply only the differences. - Log every addition and
-removal. - Provide a dry-run report showing intended changes. - Consider
-a configurable safety limit on the number of changes in one run; require
-explicit configuration or abort if an unexpectedly large change is
-detected.
+removal. - Provide a dry-run report showing intended changes. - Apply a
+configurable maximum output size; when eligible recommendations exceed
+it, retain the recommendations from the most recently watched franchises
+first.
 
 ## 8. Functional examples and acceptance criteria
 
@@ -602,10 +606,11 @@ user has started, excluding collections labelled `ignoreFranchises`.
   `WEBHOOK_SECRET`: Plex webhooks use a secret URL path, while manual
   refresh uses `X-Refresh-Token` or a Bearer token. Webhook event logs
   omit the request path so the URL secret is not recorded.
-- Collection homepage visibility remains a manual Plex UI setup step.
-  The application does not attempt an unverified visibility write.
-- Plex writes are disabled by default, capped by `max_changes`, and
-  limited to membership diffs on the named output collection.
+- Home visibility can be enabled with `settings.publish_home`; it uses
+  PlexAPI's `collection.visibility().promoteHome()` and is off by default.
+- Plex writes are disabled by default. `max_collection_items` caps output
+  membership, prioritizing most recently watched franchises; membership
+  diffs only affect the named output collection.
 - Each startup and refresh currently re-reads collection membership,
   labels, and watched state from Plex. A future configurable cache TTL
   may reduce repeated topology reads, but cached collection labels and
