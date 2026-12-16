@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from .config import AppConfig
+from .refresh_service import RefreshService
+
+logger = logging.getLogger(__name__)
+
+RELEVANT_EVENTS = {"media.scrobble"}
+
+
+def _secret_matches(candidate: str | None, secret: str | None) -> bool:
+    return bool(candidate and secret and hmac.compare_digest(candidate, secret))
+
+
+def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> FastAPI:
+    service = RefreshService(config, token)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.refresh_service = service
+        service.start()
+        service.enqueue("startup")
+        logger.info("Application started")
+        yield
+        await service.stop()
+
+    app = FastAPI(title="Plex Franchise Manager", version="0.1.0", lifespan=lifespan)
+
+    @app.post("/webhook/plex/{secret}")
+    async def plex_webhook(secret: str, request: Request):
+        if not _secret_matches(secret, webhook_secret):
+            logger.warning("Rejected webhook with invalid secret")
+            raise HTTPException(status_code=401, detail="Invalid webhook secret")
+        try:
+            form = await request.form()
+            payload: Any = form.get("payload")
+            if hasattr(payload, "read"):
+                payload = await payload.read()
+            if isinstance(payload, bytes):
+                payload = payload.decode("utf-8")
+            if not isinstance(payload, str):
+                raise ValueError("Missing multipart 'payload' field")
+            body = json.loads(payload)
+            if not isinstance(body, dict):
+                raise ValueError("Webhook payload must be a JSON object")
+        except Exception as exc:
+            logger.warning("Rejected malformed Plex webhook: %s", exc)
+            raise HTTPException(status_code=400, detail="Malformed webhook payload") from exc
+
+        event = str(body.get("event", ""))
+        account = body.get("Account") or {}
+        account_id = account.get("id") if isinstance(account, dict) else None
+        server = body.get("Server") or {}
+        server_uuid = server.get("uuid") if isinstance(server, dict) else None
+        metadata = body.get("Metadata") or {}
+        media_key = metadata.get("ratingKey") if isinstance(metadata, dict) else None
+        if config.account.user_id is not None and str(account_id) != str(config.account.user_id):
+            logger.info("Ignored webhook event=%s reason=account mismatch account_id=%s", event, account_id)
+            return JSONResponse({"status": "ignored", "reason": "account mismatch"})
+        if event not in RELEVANT_EVENTS:
+            logger.info("Ignored webhook event=%s", event or "unknown")
+            return JSONResponse({"status": "ignored", "event": event or "unknown"})
+
+        service.enqueue(f"webhook:{event}")
+        logger.info("Webhook received event=%s account_id=%s server_uuid=%s media_key=%s", event, account_id, server_uuid, media_key)
+        return JSONResponse({"status": "queued", "event": event})
+
+    @app.post("/refresh")
+    async def manual_refresh(request: Request):
+        supplied = request.headers.get("x-refresh-token")
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            supplied = authorization[7:].strip()
+        if not _secret_matches(supplied, webhook_secret):
+            raise HTTPException(status_code=401, detail="Valid X-Refresh-Token or Bearer token required")
+        accepted = service.enqueue("manual")
+        return JSONResponse({"status": "queued" if accepted else "coalesced", "accepted": True})
+
+    @app.get("/health")
+    async def health():
+        return {
+            "status": "ok",
+            "plex_connected": service.plex_connected,
+            "refresh_in_progress": service.is_refreshing,
+            "last_error": service.last_error,
+        }
+
+    return app

@@ -1,0 +1,37 @@
+plex:
+  url: http://192.168.8.219:32400
+  library: Movies
+  # Use library_id instead when multiple libraries share the same title.
+  # library_id: 1
+
+accounts:
+  - name: Primary
+    enabled: true
+    token_env: PLEX_TOKEN
+    # Set to the Plex account ID to filter webhook events to this account.
+    # user_id: 1
+
+webhook:
+  host: 0.0.0.0
+  port: 8765
+  secret_env: WEBHOOK_SECRET
+  debounce_seconds: 5
+
+settings:
+  ignore_collection_label: ignoreFranchises
+  output_collection: Continue Watching - Franchises
+  # Collections below this size are skipped. Set to 1 to include single-movie collections.
+  minimum_collection_size: 2
+  dry_run: true
+  max_changes: 50
+
+ordering:
+  default: release_date
+  # Values can be Plex rating keys (numbers or "id:123") or exact movie titles.
+  # Every member must be present exactly once when custom order is used.
+  custom: {}
+
+logging:
+  level: INFO
+  directory: /app/logs
+  retention_days: 30

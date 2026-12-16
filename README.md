@@ -1,0 +1,62 @@
+# Plex Franchise Manager
+
+Maintains one Plex movie collection containing the next eligible unwatched movie from each started franchise collection.
+
+## Setup
+
+1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to a Plex token belonging to the account whose watched state should drive recommendations. Set `WEBHOOK_SECRET` to a long random value.
+2. Edit `config.yaml` with your Plex server URL and Movies library. The token is deliberately account scoped: `isWatched` is evaluated in the Plex session opened with this token.
+3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up --build` and review the plan in `logs/plex-franchise-manager.log`.
+4. Verify the recommendations and Plex account context, then set `dry_run: false` to enable collection updates.
+
+The initial version supports exactly one enabled account. `accounts[].token_env` selects the account token. Set `accounts[].user_id` to filter webhook events by Plex account ID. For a managed Home user, use a token/session verified for that managed user; this app does not switch Home users itself.
+
+The configured `minimum_collection_size` is an eligibility threshold. It defaults to 2; set it to 1 to include singleton collections. Collections with the configured `ignore_collection_label` are skipped after trimming and case-insensitive comparison.
+
+## Ordering
+
+The default order can be `release_date` or `title`. A collection-specific custom list overrides it:
+
+```yaml
+ordering:
+  default: release_date
+  custom:
+    Halloween:
+      - id:123456
+      - 234567
+      - "Halloween II"
+```
+
+Custom entries accept Plex rating keys as numbers or `id:<ratingKey>` strings, or exact titles. The custom list must identify every collection member once; missing, duplicate, and ambiguous entries abort the refresh instead of guessing.
+
+## Webhooks and manual refresh
+
+Configure Plex to send webhooks to `http(s)://HOST:8765/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` triggers a refresh. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
+
+```sh
+curl -X POST http://HOST:8765/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
+```
+
+Both endpoints require the secret. Keep this service on a trusted network or behind a reverse proxy with suitable access controls. Do not publish the webhook URL or secret. Plex webhooks require Plex Pass for the server owner/admin, are configured per Plex account, and may not cover manual watch-state edits.
+
+The receiver acknowledges promptly and queues work. A single in-process worker debounces bursts and serializes Plex updates. Startup queues a refresh; Plex connection attempts use bounded retries. `/health` reports process health and the most recent Plex connectivity/error state.
+
+## Safety and collection visibility
+
+Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state and ordering, computes the complete membership diff, and enforces `max_changes`. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist.
+
+Use Plex's UI to publish the output collection to the Home screen for the desired account. Visibility is not changed by the application because the available PlexAPI property is documented for reading, and the write behavior is not verified here. Homepage promotion is per Plex UI/account behavior and should be checked in the target client.
+
+## Container and logs
+
+```sh
+cp .env.example .env
+docker compose up --build -d
+docker compose logs -f
+```
+
+Port 8765 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Logs rotate daily at UTC midnight and retain up to 30 rotated files plus the active file. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
+
+## Current verification limits
+
+The implementation uses PlexAPI's account-token session for collection reads and each movie's `isWatched` property. Confirm this returns the intended account's state against the actual server before disabling dry-run. Also verify collection creation/removal and homepage visibility on a disposable collection before production writes. Plex webhook scrobble is playback-threshold based, not a general watched-state change event.
