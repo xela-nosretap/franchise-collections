@@ -33,7 +33,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         yield
         await service.stop()
 
-    app = FastAPI(title="Plex Franchise Manager", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Franchise Collections", version="0.1.0", lifespan=lifespan)
 
     @app.post("/webhook/plex/{secret}")
     async def plex_webhook(secret: str, request: Request):

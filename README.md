@@ -1,4 +1,4 @@
-# Plex Franchise Manager
+# Franchise Collections
 
 Maintains one Plex movie collection containing the next eligible unwatched movie from each started franchise collection.
 

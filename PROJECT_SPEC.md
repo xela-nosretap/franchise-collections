@@ -1,4 +1,4 @@
-# Plex Franchise Manager --- Project Specification
+# Franchise Collections --- Project Specification
 
 ## 1. Project overview
 
@@ -26,15 +26,15 @@ before implementing destructive operations.
 
 ### 2.1 Source collections
 
--   Discover franchise collections automatically from the configured
-    Plex Movies library.
--   Treat each eligible Plex collection as a potential franchise.
--   Read the movies that belong to each collection.
--   Do not modify the source collections.
--   Do not assume every collection in the library is a franchise;
-    support the exclusion label described below.
--   Ignore the application's own output collection so it is never
-    treated as a source franchise.
+- Discover franchise collections automatically from the configured
+  Plex Movies library.
+- Treat each eligible Plex collection as a potential franchise.
+- Read the movies that belong to each collection.
+- Do not modify the source collections.
+- Do not assume every collection in the library is a franchise;
+  support the exclusion label described below.
+- Ignore the application's own output collection so it is never
+  treated as a source franchise.
 
 ### 2.2 Excluding collections
 
@@ -46,15 +46,15 @@ If a collection has this label, skip it completely.
 
 Requirements:
 
--   The label is applied to the **collection**, not to individual
-    movies.
--   Match the configured label consistently. Prefer case-insensitive
-    comparison after trimming whitespace, unless Plex's label semantics
-    require a different approach.
--   Make the label configurable in `config.yaml`.
--   Adding or removing the label in Plex should take effect on the next
-    refresh without editing configuration or restarting the container.
--   Log skipped collections and the reason.
+- The label is applied to the **collection**, not to individual
+  movies.
+- Match the configured label consistently. Prefer case-insensitive
+  comparison after trimming whitespace, unless Plex's label semantics
+  require a different approach.
+- Make the label configurable in `config.yaml`.
+- Adding or removing the label in Plex should take effect on the next
+  refresh without editing configuration or restarting the container.
+- Log skipped collections and the reason.
 
 Example: - `Harry Potter` --- process. - `Halloween` --- process. -
 `Friday the 13th` --- process. - `Marvel` with label `ignoreFranchises`
@@ -77,11 +77,11 @@ For each eligible source collection:
 
 Important ordering example:
 
--   Films 1 and 2 watched; film 3 unwatched → recommend film 3.
--   Films 1 and 3 watched; film 2 unwatched → recommend film 2, because
-    it is the first unwatched film in the configured order.
--   No films watched → recommend nothing.
--   All films watched → recommend nothing.
+- Films 1 and 2 watched; film 3 unwatched → recommend film 3.
+- Films 1 and 3 watched; film 2 unwatched → recommend film 2, because
+  it is the first unwatched film in the configured order.
+- No films watched → recommend nothing.
+- All films watched → recommend nothing.
 
 Do not interpret this as "the film immediately after the
 highest-numbered watched film". The required rule is the first unwatched
@@ -94,42 +94,42 @@ Create and maintain exactly one output collection:
 
 `Continue Watching - Franchises`
 
--   It contains at most one recommended movie per eligible source
-    franchise.
--   It is intended to appear as one row/section on the Plex homepage.
--   Do not create a separate output collection or homepage row for each
-    franchise.
--   Preserve the output collection when there are temporarily no
-    recommendations; empty it rather than deleting it.
--   Configure or document how to make it visible on the Plex home
-    screen. Verify whether this can be set through PlexAPI/API or must
-    be configured in Plex's UI.
--   Do not change the membership of any other collection when
-    synchronising the output.
+- It contains at most one recommended movie per eligible source
+  franchise.
+- It is intended to appear as one row/section on the Plex homepage.
+- Do not create a separate output collection or homepage row for each
+  franchise.
+- Preserve the output collection when there are temporarily no
+  recommendations; empty it rather than deleting it.
+- Configure or document how to make it visible on the Plex home
+  screen. Verify whether this can be set through PlexAPI/API or must
+  be configured in Plex's UI.
+- Do not change the membership of any other collection when
+  synchronising the output.
 
 ### 2.5 Account support
 
 Initial version:
 
--   Use one explicitly configured Plex account.
--   Watched status must be account-specific.
--   Do not accidentally use a server-wide, administrator-default, or
-    combined-user watched state.
--   Keep the configuration structure extensible so multiple accounts can
-    be added later.
--   Multi-account behaviour is **not** part of the initial
-    implementation. Do not design a complex multi-user output strategy
-    prematurely.
+- Use one explicitly configured Plex account.
+- Watched status must be account-specific.
+- Do not accidentally use a server-wide, administrator-default, or
+  combined-user watched state.
+- Keep the configuration structure extensible so multiple accounts can
+  be added later.
+- Multi-account behaviour is **not** part of the initial
+  implementation. Do not design a complex multi-user output strategy
+  prematurely.
 
 ### 2.6 Ordering
 
 Support these ordering modes:
 
--   `release_date`: sort by original release date, with deterministic
-    tie-breaking.
--   `title`: sort alphabetically.
--   `custom`: explicit movie order defined in configuration for a named
-    collection.
+- `release_date`: sort by original release date, with deterministic
+  tie-breaking.
+- `title`: sort alphabetically.
+- `custom`: explicit movie order defined in configuration for a named
+  collection.
 
 Custom ordering must override the default ordering for that collection.
 
@@ -149,18 +149,18 @@ to specify the intended sequence.
 
 ### 2.7 Logging
 
--   Write logs to a persistent mounted directory.
--   Rotate logs daily.
--   Retain logs for 30 days and automatically remove older rotated
-    files.
--   Keep the current log file.
--   Include timestamp, severity, and useful context such as collection
-    and movie names.
--   Support at least `INFO`, `WARNING`, and `ERROR` levels.
--   Log startup, webhook receipt, ignored events, refresh start/end,
-    source collections scanned/skipped, recommendations calculated,
-    collection changes, and errors.
--   Do not log Plex tokens, webhook secrets, or other credentials.
+- Write logs to a persistent mounted directory.
+- Rotate logs daily.
+- Retain logs for 30 days and automatically remove older rotated
+  files.
+- Keep the current log file.
+- Include timestamp, severity, and useful context such as collection
+  and movie names.
+- Support at least `INFO`, `WARNING`, and `ERROR` levels.
+- Log startup, webhook receipt, ignored events, refresh start/end,
+  source collections scanned/skipped, recommendations calculated,
+  collection changes, and errors.
+- Do not log Plex tokens, webhook secrets, or other credentials.
 
 Python's `TimedRotatingFileHandler` with daily rotation and 30 backups
 is a suitable starting point. Confirm its backup naming and retention
@@ -199,13 +199,13 @@ current documentation and a real test.
 
 Initial intended behaviour:
 
--   Watched/completed playback event: queue a refresh.
--   Playback started, paused, resumed, or stopped: ignore unless testing
-    shows a specific event is needed to maintain correct watched status.
--   Library changes: optionally refresh if a suitable supported webhook
-    event is available and useful.
--   Unknown event: acknowledge safely, log at an appropriate level, and
-    do not run a full refresh.
+- Watched/completed playback event: queue a refresh.
+- Playback started, paused, resumed, or stopped: ignore unless testing
+  shows a specific event is needed to maintain correct watched status.
+- Library changes: optionally refresh if a suitable supported webhook
+  event is available and useful.
+- Unknown event: acknowledge safely, log at an appropriate level, and
+  do not run a full refresh.
 
 Do not run a full Plex scan synchronously inside the webhook request.
 Acknowledge the request promptly, then queue the work.
@@ -217,17 +217,17 @@ add Redis or a database unless a demonstrated requirement emerges.
 
 Requirements:
 
--   Debounce bursts of relevant webhook events so multiple events close
-    together cause one refresh.
--   Prevent two refresh operations from modifying the output collection
-    concurrently.
--   Coalesce events received while a refresh is already running into a
-    subsequent refresh, rather than losing them.
--   Make updates idempotent: running the same refresh repeatedly should
-    result in the same output membership.
--   Log queued, coalesced, started, completed, and failed refreshes.
--   A process restart may lose queued work; this is acceptable if a full
-    refresh runs on startup.
+- Debounce bursts of relevant webhook events so multiple events close
+  together cause one refresh.
+- Prevent two refresh operations from modifying the output collection
+  concurrently.
+- Coalesce events received while a refresh is already running into a
+  subsequent refresh, rather than losing them.
+- Make updates idempotent: running the same refresh repeatedly should
+  result in the same output membership.
+- Log queued, coalesced, started, completed, and failed refreshes.
+- A process restart may lose queued work; this is acceptable if a full
+  refresh runs on startup.
 
 ### 3.4 Startup refresh
 
@@ -265,22 +265,22 @@ Docker to restart a healthy application repeatedly.
 
 ## 4. Security and network considerations
 
--   Do not expose an unrestricted refresh endpoint.
--   Protect the webhook endpoint using a configurable secret or another
-    suitable validation mechanism, if compatible with Plex's webhook
-    configuration and payload delivery.
--   If Plex cannot send a custom authentication header, investigate a
-    secret URL path, network-level restrictions, reverse-proxy
-    authentication, or another appropriate method.
--   Do not assume Plex supports arbitrary webhook headers.
--   Keep Plex token and webhook secret in environment variables /
-    `.env`, not committed configuration.
--   Include `.env.example` with placeholder values only.
--   Do not log secrets.
--   Bind to an appropriate interface inside the container and document
-    host/network exposure.
--   Ensure Plex can reach the container's webhook port. If using a
-    reverse proxy, document the required route and security controls.
+- Do not expose an unrestricted refresh endpoint.
+- Protect the webhook endpoint using a configurable secret or another
+  suitable validation mechanism, if compatible with Plex's webhook
+  configuration and payload delivery.
+- If Plex cannot send a custom authentication header, investigate a
+  secret URL path, network-level restrictions, reverse-proxy
+  authentication, or another appropriate method.
+- Do not assume Plex supports arbitrary webhook headers.
+- Keep Plex token and webhook secret in environment variables /
+  `.env`, not committed configuration.
+- Include `.env.example` with placeholder values only.
+- Do not log secrets.
+- Bind to an appropriate interface inside the container and document
+  host/network exposure.
+- Ensure Plex can reach the container's webhook port. If using a
+  reverse proxy, document the required route and security controls.
 
 ## 5. Configuration
 
@@ -290,7 +290,7 @@ secrets.
 Illustrative initial configuration (final schema may be refined during
 implementation):
 
-``` yaml
+```yaml
 plex:
   url: http://192.168.8.219:32400
   token_env: PLEX_TOKEN
@@ -334,7 +334,7 @@ configurable rather than hard-coded.
 
 Proposed project layout:
 
-``` text
+```text
 plex-franchise-manager/
 ├── Dockerfile
 ├── docker-compose.yml
@@ -478,39 +478,39 @@ and more recent logs remain.
 Build and test in stages.
 
 1.  **Plex read-only connectivity**
-    -   Connect to the configured server.
-    -   Locate the configured Movies library.
-    -   List collections and their members.
-    -   Inspect collection-level labels.
-    -   Retrieve watched status for the configured account.
-    -   Do not write to Plex.
+    - Connect to the configured server.
+    - Locate the configured Movies library.
+    - List collections and their members.
+    - Inspect collection-level labels.
+    - Retrieve watched status for the configured account.
+    - Do not write to Plex.
 2.  **Pure recommendation logic**
-    -   Test eligibility, first-unwatched selection, ordering, custom
-        order, exclusions, empty collections, and fully watched
-        collections using mocked data.
-    -   Keep business logic independent of PlexAPI so it can be tested
-        without a server.
+    - Test eligibility, first-unwatched selection, ordering, custom
+      order, exclusions, empty collections, and fully watched
+      collections using mocked data.
+    - Keep business logic independent of PlexAPI so it can be tested
+      without a server.
 3.  **Webhook receiver**
-    -   Capture representative real Plex webhook payloads.
-    -   Test event parsing, account identification, invalid payloads,
-        unknown events, and authentication.
-    -   Test debounce and concurrent event handling.
+    - Capture representative real Plex webhook payloads.
+    - Test event parsing, account identification, invalid payloads,
+      unknown events, and authentication.
+    - Test debounce and concurrent event handling.
 4.  **Dry-run synchronisation**
-    -   Calculate and report additions/removals without changing Plex.
-    -   Compare results with manually verified examples.
+    - Calculate and report additions/removals without changing Plex.
+    - Compare results with manually verified examples.
 5.  **Controlled write tests**
-    -   Create/update the output collection in a test library or with a
-        small, reversible set of films.
-    -   Verify that other collections are unaffected.
-    -   Verify homepage visibility behaviour.
+    - Create/update the output collection in a test library or with a
+      small, reversible set of films.
+    - Verify that other collections are unaffected.
+    - Verify homepage visibility behaviour.
 6.  **Docker deployment**
-    -   Build and run the container.
-    -   Verify startup refresh, health check, persistent logs, webhook
-        reachability, restart behaviour, and 30-day log retention.
+    - Build and run the container.
+    - Verify startup refresh, health check, persistent logs, webhook
+      reachability, restart behaviour, and 30-day log retention.
 7.  **Live use**
-    -   Start with dry-run enabled.
-    -   Review logs and proposed membership.
-    -   Enable writes only after the user approves the results.
+    - Start with dry-run enabled.
+    - Review logs and proposed membership.
+    - Enable writes only after the user approves the results.
 
 ## 10. Development phases
 
@@ -550,17 +550,17 @@ controlled writes and verify the Plex homepage row.
 
 Do not implement these unless requested later:
 
--   Multiple account-specific output collections or merged multi-user
-    recommendations.
--   A web-based administration UI.
--   A database.
--   Redis or an external message broker.
--   Scheduled polling.
--   Separate homepage rows per franchise.
--   Automatic creation or restructuring of source franchise collections.
--   Automatic discovery of franchise relationships outside the user's
-    existing Plex collections.
--   Kometa integration as a runtime dependency.
+- Multiple account-specific output collections or merged multi-user
+  recommendations.
+- A web-based administration UI.
+- A database.
+- Redis or an external message broker.
+- Scheduled polling.
+- Separate homepage rows per franchise.
+- Automatic creation or restructuring of source franchise collections.
+- Automatic discovery of franchise relationships outside the user's
+  existing Plex collections.
+- Kometa integration as a runtime dependency.
 
 ## 12. Instructions for Codex
 
@@ -590,18 +590,18 @@ user has started, excluding collections labelled `ignoreFranchises`.
 
 ## 13. Initial implementation decisions
 
--   The first version accepts exactly one enabled account and uses that
-    account's configured Plex token for library reads and `isWatched`
-    evaluation. Confirm the watch state against the live Plex server
-    before setting `dry_run: false`.
--   `minimum_collection_size` is treated as an explicit eligibility
-    threshold; collections below it are skipped. Set it to `1` to include
-    singleton collections.
--   Webhook and manual refresh authentication share the configured
-    `WEBHOOK_SECRET`: Plex webhooks use a secret URL path, while manual
-    refresh uses `X-Refresh-Token` or a Bearer token. Webhook event logs
-    omit the request path so the URL secret is not recorded.
--   Collection homepage visibility remains a manual Plex UI setup step.
-    The application does not attempt an unverified visibility write.
--   Plex writes are disabled by default, capped by `max_changes`, and
-    limited to membership diffs on the named output collection.
+- The first version accepts exactly one enabled account and uses that
+  account's configured Plex token for library reads and `isWatched`
+  evaluation. Confirm the watch state against the live Plex server
+  before setting `dry_run: false`.
+- `minimum_collection_size` is treated as an explicit eligibility
+  threshold; collections below it are skipped. Set it to `1` to include
+  singleton collections.
+- Webhook and manual refresh authentication share the configured
+  `WEBHOOK_SECRET`: Plex webhooks use a secret URL path, while manual
+  refresh uses `X-Refresh-Token` or a Bearer token. Webhook event logs
+  omit the request path so the URL secret is not recorded.
+- Collection homepage visibility remains a manual Plex UI setup step.
+  The application does not attempt an unverified visibility write.
+- Plex writes are disabled by default, capped by `max_changes`, and
+  limited to membership diffs on the named output collection.
