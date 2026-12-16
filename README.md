@@ -15,6 +15,8 @@ The configured `minimum_collection_size` is an eligibility threshold. It default
 
 The combined output is ordered by the most recent account watch activity in each franchise: a franchise's latest Plex `lastViewedAt` among its watched films ranks it ahead of older franchises. Franchises without a Plex watch timestamp sort last; ties are alphabetical. `max_collection_items` caps the total output membership, retaining recommendations from the most recently watched franchises first. Set it to `null` for no item cap. Existing config files using the older `max_changes` key use that value as the cap automatically.
 
+Each sync log shows a `QUALIFYING MOVIES` section with every eligible franchise recommendation, followed by `FINAL COLLECTION ORDER` with the capped, unique output list from first to last. Rows are marked `ADD` or `KEEP`; a separate `MEMBERSHIP CHANGES` section lists removals and additions.
+
 ## Ordering
 
 The default order can be `release_date` or `title`. A collection-specific custom list overrides it:

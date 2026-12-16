@@ -41,8 +41,18 @@ def _timestamp(recommendation: Recommendation) -> str | None:
 def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], config: AppConfig) -> SyncReport:
     ranked = calculate_recommendations(scanned)
     maximum = config.settings.max_collection_items
-    selected = ranked if maximum is None else ranked[:maximum]
-    truncated = len(ranked) - len(selected)
+    unique_ranked: list[Recommendation] = []
+    seen_ids: set[str] = set()
+    duplicate_recommendations = 0
+    for result in ranked:
+        item_id = _id(result.movie)
+        if item_id in seen_ids:
+            duplicate_recommendations += 1
+            continue
+        unique_ranked.append(result)
+        seen_ids.add(item_id)
+    selected = unique_ranked if maximum is None else unique_ranked[:maximum]
+    truncated = len(unique_ranked) - len(selected)
     desired: dict[str, Any] = {_id(result.movie): result.movie for result in selected}
     if not all(desired):
         raise SyncSafetyError("A recommended movie is missing a stable Plex ratingKey")
@@ -63,25 +73,56 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     recommendation_rows = tuple((result.collection, _title(result.movie), _timestamp(result)) for result in selected)
     will_publish = bool(config.settings.publish_home)
     logger.info(
-        "SYNC PLAN | output=%r | recommendations=%d | capped=%d | add=%d | remove=%d | max_collection_items=%s | dry_run=%s | publish_home=%s",
+        "SYNC PLAN | output=%r | qualified=%d | output_items=%d | limited=%d | duplicate_movies=%d | add=%d | remove=%d | item_limit=%s | dry_run=%s | publish_home=%s",
         config.settings.output_collection,
-        len(selected),
+        len(ranked),
+        len(desired),
         truncated,
+        duplicate_recommendations,
         len(add_ids),
         len(remove_ids),
         maximum if maximum is not None else "unlimited",
         config.settings.dry_run,
         will_publish,
     )
-    for index, (franchise, movie_title, last_watched) in enumerate(recommendation_rows, start=1):
-        logger.info("RECOMMENDATION %03d | franchise=%r | movie=%r | last_watched=%s", index, franchise, movie_title, last_watched or "unknown")
+
+    logger.info("QUALIFYING MOVIES | count=%d | before output limit", len(ranked))
+    for index, recommendation in enumerate(ranked, start=1):
+        logger.info(
+            "  QUALIFIED %03d | franchise=%r | movie=%r | last_watched=%s",
+            index,
+            recommendation.collection,
+            _title(recommendation.movie),
+            _timestamp(recommendation) or "unknown",
+        )
+
+    logger.info(
+        "FINAL COLLECTION ORDER | count=%d | limit=%s | first item appears first",
+        len(desired),
+        maximum if maximum is not None else "unlimited",
+    )
+    for index, recommendation in enumerate(selected, start=1):
+        item_id = _id(recommendation.movie)
+        action = "KEEP" if item_id in current else "ADD"
+        logger.info(
+            "  %03d %s | franchise=%r | movie=%r | last_watched=%s",
+            index,
+            action,
+            recommendation.collection,
+            _title(recommendation.movie),
+            _timestamp(recommendation) or "unknown",
+        )
+
+    logger.info("MEMBERSHIP CHANGES | add=%d | remove=%d", len(add_ids), len(remove_ids))
     if config.settings.dry_run:
         for key in add_ids:
-            logger.info("WOULD ADD | movie=%r | rating_key=%s", _title(desired[key]), key)
+            logger.info("  WOULD ADD | movie=%r | rating_key=%s", _title(desired[key]), key)
         for key in remove_ids:
-            logger.info("WOULD REMOVE | movie=%r | rating_key=%s", _title(current[key]), key)
+            logger.info("  WOULD REMOVE | movie=%r | rating_key=%s", _title(current[key]), key)
     if truncated:
-        logger.info("COLLECTION CAP | omitted=%d | reason=lower franchise recency", truncated)
+        logger.info("OUTPUT LIMIT | omitted=%d qualifying recommendations | priority=most-recent-franchise-first", truncated)
+    if duplicate_recommendations:
+        logger.info("DUPLICATE MOVIES | collapsed=%d recommendations for movies already in the output list", duplicate_recommendations)
 
     created = False
     published_home = False
