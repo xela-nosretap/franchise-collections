@@ -24,6 +24,7 @@ class RefreshService:
         self.last_error: str | None = None
         self.plex_connected = False
         self.is_refreshing = False
+        self._plex_accounts_logged = False
 
     def start(self) -> None:
         if self._worker is None or self._worker.done():
@@ -98,6 +99,7 @@ class RefreshService:
                 self.plex_connected = False
                 server = connect(self.config, self.token)
                 self.plex_connected = True
+                self._log_plex_accounts(server)
                 section = get_movie_section(server, self.config)
                 scanned = scan_collections(section, self.config)
                 report = synchronize(section, scanned, self.config)
@@ -116,3 +118,19 @@ class RefreshService:
                 logger.warning("Plex refresh attempt=%d failed: %s", attempt, exc)
         assert last_error is not None
         raise last_error
+
+    def _log_plex_accounts(self, server) -> None:
+        """Log visible Plex account IDs once, to help configure the account filter."""
+        if self._plex_accounts_logged:
+            return
+        try:
+            accounts = sorted(server.systemAccounts(), key=lambda account: (account.name or "").casefold())
+        except Exception as exc:
+            logger.warning("Unable to list Plex users and IDs: %s", exc)
+            self._plex_accounts_logged = True
+            return
+
+        logger.info("PLEX USERS | count=%d", len(accounts))
+        for account in accounts:
+            logger.info("  PLEX USER | name=%r | id=%s", account.name, account.id)
+        self._plex_accounts_logged = True

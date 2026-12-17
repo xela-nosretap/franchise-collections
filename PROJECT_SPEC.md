@@ -608,6 +608,9 @@ user has started, excluding collections labelled `ignoreFranchises`.
   omit the request path so the URL secret is not recorded.
 - Home visibility can be enabled with `settings.publish_home`; it uses
   PlexAPI's `collection.visibility().promoteHome()` and is off by default.
+- Webhook refreshes are limited to `media.scrobble` events whose payload
+  media type is `movie`. When `plex.library_id` is configured, events from
+  other library sections are ignored too.
 - Plex writes are disabled by default. `max_collection_items` caps output
   membership, prioritizing most recently watched franchises; membership
   diffs only affect the named output collection.

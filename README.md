@@ -6,7 +6,7 @@ Maintains one Plex movie collection containing the next eligible unwatched movie
 
 1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to a Plex token belonging to the account whose watched state should drive recommendations. Set `WEBHOOK_SECRET` to a long random value.
 2. Edit `config.yaml` with your Plex server URL and Movies library. The token is deliberately account scoped: `isWatched` is evaluated in the Plex session opened with this token.
-3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up` and review the plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file.
+3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up` and review the plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file. The startup log lists Plex users and IDs to help configure `accounts[].user_id`.
 4. Verify the recommendations and Plex account context, then set `dry_run: false` to enable collection updates.
 
 The initial version supports exactly one enabled account. `accounts[].token_env` selects the account token. Set `accounts[].user_id` to filter webhook events by Plex account ID. For a managed Home user, use a token/session verified for that managed user; this app does not switch Home users itself.
@@ -35,7 +35,7 @@ Custom entries accept Plex rating keys as numbers or `id:<ratingKey>` strings, o
 
 ## Webhooks and manual refresh
 
-Configure Plex to send webhooks to `http(s)://HOST:9123/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` triggers a refresh. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
+Configure Plex to send webhooks to `http(s)://HOST:9123/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` for movie items triggers a refresh; TV, music, and other media scrobbles are ignored. If `plex.library_id` is set, movie scrobbles from other library sections are ignored too. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
 
 ```sh
 curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'

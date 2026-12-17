@@ -70,8 +70,31 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
             logger.info("Ignored webhook event=%s", event or "unknown")
             return JSONResponse({"status": "ignored", "event": event or "unknown"})
 
+        media_type = str(metadata.get("type", "")).casefold() if isinstance(metadata, dict) else ""
+        if media_type != "movie":
+            logger.info("Ignored webhook event=%s reason=not a movie media_type=%s", event, media_type or "unknown")
+            return JSONResponse({"status": "ignored", "reason": "not a movie"})
+
+        library_section_id = metadata.get("librarySectionID") if isinstance(metadata, dict) else None
+        if config.plex.library_id is not None and str(library_section_id) != str(config.plex.library_id):
+            logger.info(
+                "Ignored webhook event=%s reason=wrong library section_id=%s expected=%s",
+                event,
+                library_section_id,
+                config.plex.library_id,
+            )
+            return JSONResponse({"status": "ignored", "reason": "wrong library"})
+
         service.enqueue(f"webhook:{event}")
-        logger.info("Webhook received event=%s account_id=%s server_uuid=%s media_key=%s", event, account_id, server_uuid, media_key)
+        logger.info(
+            "Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
+            event,
+            media_type,
+            library_section_id,
+            account_id,
+            server_uuid,
+            media_key,
+        )
         return JSONResponse({"status": "queued", "event": event})
 
     @app.post("/refresh")
