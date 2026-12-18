@@ -59,26 +59,29 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         event = str(body.get("event", ""))
         account = body.get("Account") or {}
         account_id = account.get("id") if isinstance(account, dict) else None
+        account_name = (account.get("title") or account.get("name")) if isinstance(account, dict) else None
+        account_label = account_name or (str(account_id) if account_id is not None else "unknown")
         server = body.get("Server") or {}
         server_uuid = server.get("uuid") if isinstance(server, dict) else None
         metadata = body.get("Metadata") or {}
         media_key = metadata.get("ratingKey") if isinstance(metadata, dict) else None
         if config.account.user_id is not None and str(account_id) != str(config.account.user_id):
-            logger.info("Ignored webhook event=%s reason=account mismatch account_id=%s", event, account_id)
+            logger.info("%s | Ignored webhook event=%s reason=account mismatch account_id=%s", account_label, event, account_id)
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
         if event not in RELEVANT_EVENTS:
-            logger.info("Ignored webhook event=%s", event or "unknown")
+            logger.info("%s | Ignored webhook event=%s", account_label, event or "unknown")
             return JSONResponse({"status": "ignored", "event": event or "unknown"})
 
         media_type = str(metadata.get("type", "")).casefold() if isinstance(metadata, dict) else ""
         if media_type != "movie":
-            logger.info("Ignored webhook event=%s reason=not a movie media_type=%s", event, media_type or "unknown")
+            logger.info("%s | Ignored webhook event=%s reason=not a movie media_type=%s", account_label, event, media_type or "unknown")
             return JSONResponse({"status": "ignored", "reason": "not a movie"})
 
         library_section_id = metadata.get("librarySectionID") if isinstance(metadata, dict) else None
         if config.plex.library_id is not None and str(library_section_id) != str(config.plex.library_id):
             logger.info(
-                "Ignored webhook event=%s reason=wrong library section_id=%s expected=%s",
+                "%s | Ignored webhook event=%s reason=wrong library section_id=%s expected=%s",
+                account_label,
                 event,
                 library_section_id,
                 config.plex.library_id,
@@ -87,7 +90,8 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
 
         service.enqueue(f"webhook:{event}")
         logger.info(
-            "Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
+            "%s | Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
+            account_label,
             event,
             media_type,
             library_section_id,
