@@ -19,8 +19,11 @@ class PlexConfig:
 @dataclass(frozen=True)
 class AccountConfig:
     name: str
-    token_env: str
-    user_id: int | None = None
+    user_id: int
+    output_collection: str
+    dry_run: bool
+    max_collection_items: int | None
+    publish_home: bool
 
 
 @dataclass(frozen=True)
@@ -55,13 +58,22 @@ class LoggingConfig:
 
 
 @dataclass(frozen=True)
+class CacheConfig:
+    database: str = "/app/data/franchise-manager.db"
+    collection_ttl_minutes: int = 60
+    reconcile_interval_minutes: int = 1440
+
+
+@dataclass(frozen=True)
 class AppConfig:
     plex: PlexConfig
-    account: AccountConfig
+    accounts: tuple[AccountConfig, ...]
     webhook: WebhookConfig
     settings: SettingsConfig
     ordering: OrderingConfig
     logging: LoggingConfig
+    cache: CacheConfig
+    excluded_outputs: tuple[str, ...]
 
 
 def _required_env(name: str) -> str:
@@ -77,14 +89,6 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raw = yaml.safe_load(stream) or {}
 
     plex_raw = raw.get("plex", {})
-    # Keep a single-account migration path for the original proposed schema.
-    account_entries = raw.get("accounts") or [{"name": "Primary", "token_env": plex_raw.get("token_env", "PLEX_TOKEN")}]
-    enabled_accounts = [entry for entry in account_entries if entry.get("enabled", True)]
-    if len(enabled_accounts) != 1:
-        raise ValueError("Exactly one enabled account is required in this version")
-    account_raw = enabled_accounts[0]
-    token_env = account_raw.get("token_env", plex_raw.get("token_env", "PLEX_TOKEN"))
-
     ordering_raw = raw.get("ordering", {})
     settings_raw = raw.get("settings", {})
     webhook_raw = raw.get("webhook", {})
@@ -95,24 +99,40 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raise ValueError("ordering.default must be 'release_date' or 'title'")
     if int(settings_raw.get("minimum_collection_size", 2)) < 1:
         raise ValueError("minimum_collection_size must be at least 1")
-    # max_changes was the earlier name for the output size limit. Preserve
-    # existing mounted config files while moving to the clearer setting name.
-    max_collection_items_raw = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 50))
-    if max_collection_items_raw is not None and int(max_collection_items_raw) < 1:
-        raise ValueError("max_collection_items must be at least 1 or null")
+    accounts = []
+    ids, outputs = set(), set()
+    for entry in raw.get("accounts") or []:
+        if not entry.get("enabled", True):
+            continue
+        user_id = int(entry["user_id"]) if entry.get("user_id") is not None else 1
+        name = str(entry["name"])
+        output = str(entry.get("output_collection") or settings_raw.get("output_collection", "Continue Watching - Franchises"))
+        limit = entry.get("max_collection_items", settings_raw.get("max_collection_items", 10))
+        if not output.strip() or user_id < 1 or user_id in ids or output.strip().casefold() in outputs:
+            raise ValueError("Enabled accounts need unique positive user IDs and output collection names")
+        if limit is not None and int(limit) < 1:
+            raise ValueError("max_collection_items must be at least 1 or null")
+        ids.add(user_id)
+        outputs.add(output.strip().casefold())
+        accounts.append(AccountConfig(name, user_id, output, bool(entry.get("dry_run", settings_raw.get("dry_run", True))), int(limit) if limit is not None else None, bool(entry.get("publish_home", settings_raw.get("publish_home", False)))))
+    if not accounts:
+        raise ValueError("At least one enabled account is required")
+    default_limit = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 10))
+    legacy_token_env = next((entry.get("token_env") for entry in raw.get("accounts", []) if entry.get("enabled", True)), None)
+    cache_raw = raw.get("cache", {})
+    ttl = int(cache_raw.get("collection_ttl_minutes", 60))
+    interval = int(cache_raw.get("reconcile_interval_minutes", 1440))
+    if ttl < 1 or interval < 1:
+        raise ValueError("Cache intervals must be positive minutes")
 
     return AppConfig(
         plex=PlexConfig(
             url=str(plex_raw["url"]).rstrip("/"),
-            token_env=str(plex_raw.get("token_env", token_env)),
+            token_env=str(plex_raw.get("token_env") or legacy_token_env or "PLEX_TOKEN"),
             library=str(plex_raw.get("library", "Movies")),
             library_id=int(plex_raw["library_id"]) if plex_raw.get("library_id") is not None else None,
         ),
-        account=AccountConfig(
-            name=str(account_raw.get("name", "Primary")),
-            token_env=str(token_env),
-            user_id=int(account_raw["user_id"]) if account_raw.get("user_id") is not None else None,
-        ),
+        accounts=tuple(accounts),
         webhook=WebhookConfig(
             host=str(webhook_raw.get("host", "0.0.0.0")),
             port=int(webhook_raw.get("port", 9123)),
@@ -124,7 +144,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             output_collection=str(settings_raw.get("output_collection", "Continue Watching - Franchises")),
             minimum_collection_size=int(settings_raw.get("minimum_collection_size", 2)),
             dry_run=bool(settings_raw.get("dry_run", True)),
-            max_collection_items=int(max_collection_items_raw) if max_collection_items_raw is not None else None,
+            max_collection_items=int(default_limit) if default_limit is not None else None,
             publish_home=bool(settings_raw.get("publish_home", False)),
         ),
         ordering=OrderingConfig(default=ordering_default, custom=ordering_raw.get("custom", {}) or {}),
@@ -133,10 +153,13 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             directory=str(logging_raw.get("directory", "/app/logs")),
             retention_days=int(logging_raw.get("retention_days", 30)),
         ),
+        cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval),
+        excluded_outputs=tuple(str(entry["output_collection"]).strip().casefold()
+                               for entry in raw.get("accounts", []) if entry.get("output_collection")),
     )
 
 
 def load_secrets(config: AppConfig) -> tuple[str, str | None]:
-    plex_token = _required_env(config.account.token_env)
+    plex_token = _required_env(config.plex.token_env)
     secret = os.getenv(config.webhook.secret_env)
     return plex_token, secret

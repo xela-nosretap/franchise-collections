@@ -2,135 +2,218 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any
 
 from .collection_manager import synchronize
 from .collection_scanner import scan_collections
-from .config import AppConfig
-from .plex_client import connect, get_movie_section
+from .config import AccountConfig, AppConfig
+from .plex_client import connect, for_account, get_movie_section
+from .watch_history import watched_by_configured_account
+from .viewing_store import ViewingStore
 
 logger = logging.getLogger(__name__)
 
 
+def _state(movie: Any) -> tuple[bool, datetime | None]:
+    watched = watched_by_configured_account(movie)
+    date = getattr(movie, "lastViewedAt", None) if watched else None
+    if not isinstance(date, datetime):
+        date = None
+    elif date.tzinfo is None:
+        date = date.replace(tzinfo=timezone.utc)
+    return watched, date
+
+
+def _fill_missing_dates(server, uid: int, states: dict[str, tuple[bool, datetime | None]], targeted: bool = False) -> None:
+    missing = {key for key, (watched, date) in states.items() if watched and date is None}
+    if not missing:
+        return
+    try:
+        # History is ordered newest first. A manually marked movie may have
+        # no history entry, in which case its timestamp remains unknown.
+        if targeted:
+            entries = (entry for key in tuple(missing) for entry in server.history(accountID=uid, ratingKey=key, maxresults=1))
+        else:
+            entries = server.history(accountID=uid)
+        for entry in entries:
+            key = str(getattr(entry, "ratingKey", ""))
+            date = getattr(entry, "viewedAt", None)
+            if key in missing and isinstance(date, datetime):
+                if date.tzinfo is None:
+                    date = date.replace(tzinfo=timezone.utc)
+                states[key] = (True, date)
+                missing.remove(key)
+                if not missing:
+                    break
+    except Exception as exc:
+        logger.warning("Unable to read viewing history for account %s: %s", uid, exc)
+
+
 class RefreshService:
-    """Single-worker, in-process refresh queue with burst debounce."""
+    """Serialize refreshes and retain pending work for each account."""
 
     def __init__(self, config: AppConfig, token: str):
         self.config = config
         self.token = token
-        self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=1)
-        self._worker: asyncio.Task[None] | None = None
-        self.last_result: dict[str, Any] | None = None
+        self.store = ViewingStore(config.cache.database)
+        self._accounts = {account.user_id: account for account in config.accounts}
+        # None means a full reconciliation, a set means refresh those movies.
+        self._pending: dict[int, set[str] | None] = {}
+        self._force = False
+        self._wake = asyncio.Event()
+        self._worker: asyncio.Task | None = None
+        self._timer: asyncio.Task | None = None
+        self._topology = None
+        self._signature = None
+        self._cached_at = 0.0
+        self._plex_accounts_logged = False
+        self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
         self.plex_connected = False
+        self.server_uuid: str | None = None
         self.is_refreshing = False
-        self._plex_accounts_logged = False
 
     def start(self) -> None:
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._run(), name="plex-refresh-worker")
+            self._timer = asyncio.create_task(self._periodic(), name="plex-reconciliation-timer")
 
     async def stop(self) -> None:
-        if self._worker is not None:
-            self._worker.cancel()
-            try:
-                await self._worker
-            except asyncio.CancelledError:
-                pass
+        for task in (self._timer, self._worker):
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
-    def enqueue(self, reason: str) -> bool:
-        try:
-            self._queue.put_nowait(reason)
-            logger.info("Refresh queued reason=%s", reason)
-            return True
-        except asyncio.QueueFull:
-            logger.info("Refresh coalesced reason=%s", reason)
-            return False
+    def enqueue(self, reason: str, user_id: int | None = None, movie_key: str | None = None, force: bool = False) -> bool:
+        ids = self._accounts if user_id is None else (user_id,)
+        accepted = False
+        for uid in ids:
+            if uid not in self._accounts:
+                continue
+            keys = {movie_key} if movie_key and movie_key.isdigit() else None
+            if uid not in self._pending:
+                self._pending[uid] = keys
+                accepted = True
+            elif self._pending[uid] is not None:
+                if keys is None:
+                    self._pending[uid] = None
+                    accepted = True
+                else:
+                    before = len(self._pending[uid])
+                    self._pending[uid].update(keys)
+                    accepted |= len(self._pending[uid]) != before
+        self._force |= force
+        if self._pending:
+            self._wake.set()
+        logger.info("Refresh %s reason=%s user_id=%s", "queued" if accepted else "coalesced", reason, user_id or "all")
+        return accepted
+
+    async def _periodic(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.cache.reconcile_interval_minutes * 60)
+            self.enqueue("scheduled reconciliation", force=True)
 
     async def _run(self) -> None:
         while True:
-            reason = await self._queue.get()
-            delay = self.config.webhook.debounce_seconds
-            if delay:
-                await asyncio.sleep(delay)
-            # Collapse requests received during the debounce window. A request
-            # arriving while refresh() runs remains queued for a subsequent run.
-            reasons = [reason]
-            while True:
-                try:
-                    reasons.append(self._queue.get_nowait())
-                except asyncio.QueueEmpty:
-                    break
-            reason_text = ",".join(dict.fromkeys(reasons))
-            logger.info("Refresh started reasons=%s", reason_text)
+            await self._wake.wait()
+            await asyncio.sleep(self.config.webhook.debounce_seconds)
+            pending, force = self._pending, self._force
+            self._pending, self._force = {}, False
+            self._wake.clear()
             self.is_refreshing = True
             try:
-                result = await asyncio.to_thread(self.refresh)
-                self.last_result = result
-                self.last_error = None
-                self.plex_connected = True
-                logger.info(
-                    "REFRESH COMPLETE | scanned=%d | recommendations=%d | capped=%d | add=%d | remove=%d | dry_run=%s | created=%s | home_published=%s",
-                    result["collections_scanned"],
-                    result["recommendation_count"],
-                    result["capped_count"],
-                    result["addition_count"],
-                    result["removal_count"],
-                    result["dry_run"],
-                    result["created"],
-                    result["published_home"],
-                )
+                results, errors = await asyncio.to_thread(self._refresh_batch, pending, force)
+                self.last_result = results
+                self.last_error = "; ".join(f"{uid}: {error}" for uid, error in errors.items()) or None
             except Exception as exc:
+                logger.exception("Refresh batch failed")
                 self.last_error = str(exc)
-                logger.exception("Refresh failed reasons=%s", reason_text)
+                errors = {uid: str(exc) for uid in pending}
             finally:
                 self.is_refreshing = False
-                for _ in reasons:
-                    self._queue.task_done()
+            # Retry failed accounts with a full reconciliation. Events received
+            # while the worker was running remain in the pending dictionary.
+            for uid in errors:
+                asyncio.get_running_loop().call_later(30, self.enqueue, "retry", uid)
 
-    def refresh(self) -> dict[str, Any]:
-        logger.info("Plex refresh scan starting account=%s", self.config.account.name)
-        last_error: Exception | None = None
-        for attempt, delay in enumerate((0, 2, 5), start=1):
-            if delay:
-                import time
-                time.sleep(delay)
+    def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
+        self.plex_connected = False
+        server = connect(self.config, self.token)
+        self.plex_connected = True
+        if self.server_uuid != server.machineIdentifier:
+            self._topology, self._signature = None, None
+        self.server_uuid = server.machineIdentifier
+        self._log_plex_accounts(server)
+        section = get_movie_section(server, self.config)
+        scope = f"{server.machineIdentifier}:{section.key}"
+        if force or self._topology is None or time.monotonic() - self._cached_at >= self.config.cache.collection_ttl_minutes * 60:
+            topology = scan_collections(section, self.config)
+            signature = tuple((name, tuple(str(movie.ratingKey) for movie in movies), mode, repr(custom))
+                              for name, movies, _, mode, custom in topology)
+            changed = signature != self._signature
+            self._topology, self._signature = topology, signature
+            self._cached_at = time.monotonic()
+            if changed:
+                # New or reordered franchises can affect every account.
+                pending = {uid: None for uid in self._accounts}
+                logger.info("Collection structure changed; reconciling all accounts")
+        topology = self._topology
+        movies = {str(movie.ratingKey): movie for _, members, _, _, _ in topology for movie in members}
+        results, errors = {}, {}
+        for uid, keys in pending.items():
+            account = self._accounts[uid]
             try:
-                self.plex_connected = False
-                server = connect(self.config, self.token)
-                self.plex_connected = True
-                self._log_plex_accounts(server)
-                section = get_movie_section(server, self.config)
-                scanned = scan_collections(section, self.config)
-                report = synchronize(section, scanned, self.config)
-                return {
-                    "dry_run": report.dry_run,
-                    "created": report.created,
-                    "collections_scanned": len(scanned),
-                    "recommendation_count": len(report.recommendations),
-                    "capped_count": report.truncated,
-                    "addition_count": len(report.additions),
-                    "removal_count": len(report.removals),
-                    "published_home": report.published_home,
-                }
+                user_server = for_account(server, uid)
+                user_section = get_movie_section(user_server, self.config)
+                states = self.store.read(scope, uid)
+                if keys is None or not movies.keys() <= states.keys():
+                    # Read the account's library view once to obtain its watch state.
+                    states = {str(movie.ratingKey): _state(movie) for movie in user_section.all()
+                              if str(movie.ratingKey) in movies}
+                    missing = movies.keys() - states.keys()
+                    if missing:
+                        raise ValueError(f"{len(missing)} source movies are missing from the account's library view")
+                    _fill_missing_dates(server, uid, states)
+                    self.store.save(scope, uid, states, replace=True)
+                else:
+                    updates = {}
+                    for key in keys & movies.keys():
+                        movie = user_server.fetchItem(f"/library/metadata/{key}")
+                        updates[key] = _state(movie)
+                    _fill_missing_dates(server, uid, updates, targeted=True)
+                    self.store.save(scope, uid, updates, replace=False)
+                    states.update(updates)
+                scanned = [(name, members, {str(m.ratingKey): states[str(m.ratingKey)][0] for m in members}, mode, custom)
+                           for name, members, _, mode, custom in topology]
+                dates = {key: state[1] for key, state in states.items()}
+                settings = replace(self.config.settings, output_collection=account.output_collection,
+                                   dry_run=account.dry_run, max_collection_items=account.max_collection_items,
+                                   publish_home=account.publish_home)
+                account_config = replace(self.config, settings=settings)
+                report = synchronize(section, scanned, account_config, dates, account.name, user_section)
+                results[uid] = report
+                logger.info("ACCOUNT REFRESH COMPLETE | name=%r | id=%s | recommendations=%d | add=%d | remove=%d | dry_run=%s",
+                            account.name, uid, len(report.recommendations), len(report.additions), len(report.removals), report.dry_run)
             except Exception as exc:
-                last_error = exc
-                logger.warning("Plex refresh attempt=%d failed: %s", attempt, exc)
-        assert last_error is not None
-        raise last_error
+                errors[uid] = str(exc)
+                logger.exception("Account refresh failed name=%r id=%s", account.name, uid)
+        return results, errors
 
     def _log_plex_accounts(self, server) -> None:
-        """Log visible Plex account IDs once, to help configure the account filter."""
         if self._plex_accounts_logged:
             return
         try:
             accounts = sorted(server.systemAccounts(), key=lambda account: (account.name or "").casefold())
         except Exception as exc:
             logger.warning("Unable to list Plex users and IDs: %s", exc)
-            self._plex_accounts_logged = True
-            return
-
-        logger.info("PLEX USERS | count=%d", len(accounts))
-        for account in accounts:
-            logger.info("  PLEX USER | name=%r | id=%s", account.name, account.id)
+        else:
+            logger.info("PLEX USERS | count=%d", len(accounts))
+            for account in accounts:
+                logger.info("  PLEX USER | name=%r | id=%s", account.name, account.id)
         self._plex_accounts_logged = True

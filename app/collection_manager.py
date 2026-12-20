@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from .config import AppConfig
@@ -38,8 +39,8 @@ def _timestamp(recommendation: Recommendation) -> str | None:
     return value.isoformat(timespec="seconds") if value is not None else None
 
 
-def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], config: AppConfig) -> SyncReport:
-    ranked = calculate_recommendations(scanned)
+def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], config: AppConfig, watched_dates: dict[str, datetime | None] | None = None, account_name: str = "Primary", publish_section: Any = None) -> SyncReport:
+    ranked = calculate_recommendations(scanned, watched_dates)
     maximum = config.settings.max_collection_items
     unique_ranked: list[Recommendation] = []
     seen_ids: set[str] = set()
@@ -73,7 +74,8 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     recommendation_rows = tuple((result.collection, _title(result.movie), _timestamp(result)) for result in selected)
     will_publish = bool(config.settings.publish_home)
     logger.info(
-        "SYNC PLAN | output=%r | qualified=%d | output_items=%d | limited=%d | duplicate_movies=%d | add=%d | remove=%d | item_limit=%s | dry_run=%s | publish_home=%s",
+        "SYNC PLAN | account=%r | output=%r | qualified=%d | output_items=%d | limited=%d | duplicate_movies=%d | add=%d | remove=%d | item_limit=%s | dry_run=%s | publish_home=%s",
+        account_name,
         config.settings.output_collection,
         len(ranked),
         len(desired),
@@ -175,7 +177,10 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
             logger.info("REORDERED OUTPUT | items=%d | order=most-recently-watched-franchise-first", len(desired_order))
 
     if config.settings.publish_home:
-        managed_hub = output.visibility()
+        visible = [c for c in publish_section.collections() if str(c.title).strip().casefold() == config.settings.output_collection.strip().casefold()] if publish_section is not None else [output]
+        if len(visible) != 1:
+            raise SyncSafetyError("Output collection is not visible in the account's Plex session")
+        managed_hub = visible[0].visibility()
         if not bool(getattr(managed_hub, "promotedToOwnHome", False)):
             managed_hub.promoteHome()
             logger.info("PUBLISHED HOME | collection=%r", config.settings.output_collection)

@@ -1,15 +1,31 @@
 plex:
   url: http://192.168.8.219:32400
   library: Movies
+  token_env: PLEX_TOKEN
   # Use library_id instead when multiple libraries share the same title.
   # library_id: 1
 
 accounts:
   - name: Primary
     enabled: true
-    token_env: PLEX_TOKEN
-    # Set to the Plex account ID to filter webhook events to this account.
-    # user_id: 1
+    # Plex uses 1 for the server owner. Other IDs appear in the startup log.
+    user_id: 1
+    output_collection: Continue Watching - Franchises
+    dry_run: true
+    max_collection_items: 10
+    publish_home: false
+  # - name: Secondary
+  #   enabled: true
+  #   user_id: 234567
+  #   output_collection: Continue Watching - Franchises - Secondary
+  #   dry_run: true
+  #   max_collection_items: 5
+  #   publish_home: false
+
+cache:
+  database: /app/data/franchise-manager.db
+  collection_ttl_minutes: 60
+  reconcile_interval_minutes: 1440
 
 webhook:
   host: 0.0.0.0
@@ -19,14 +35,8 @@ webhook:
 
 settings:
   ignore_collection_label: ignoreFranchises
-  output_collection: Continue Watching - Franchises
   # Collections below this size are skipped. Set to 1 to include single-movie collections.
   minimum_collection_size: 2
-  dry_run: true
-  # Cap the combined row, keeping the franchises watched most recently.
-  max_collection_items: 10
-  # Promote the output collection to Home when dry_run is disabled.
-  publish_home: false
 
 ordering:
   default: release_date

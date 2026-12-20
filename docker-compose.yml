@@ -9,6 +9,7 @@ services:
       - "9123:9123"
     volumes:
       - ./logs:/app/logs
+      - franchise-data:/app/data
       - ./config.yaml:/app/config.yaml:ro
     healthcheck:
       test:
@@ -21,3 +22,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  franchise-data:

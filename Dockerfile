@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY app ./app
 COPY config.yaml ./config.yaml
-RUN mkdir -p /app/logs && chown -R appuser:appuser /app
+RUN mkdir -p /app/logs /app/data && chown -R appuser:appuser /app
 
 USER appuser
 EXPOSE 9123

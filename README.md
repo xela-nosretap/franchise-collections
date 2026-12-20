@@ -1,19 +1,35 @@
 # Franchise Collections
 
-Maintains one Plex movie collection containing the next eligible unwatched movie from each started franchise collection.
+Maintains a Plex movie collection for each configured user, containing the next eligible unwatched movie from each franchise they have started.
 
 ## Setup
 
-1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to a Plex token belonging to the account whose watched state should drive recommendations. Set `WEBHOOK_SECRET` to a long random value.
-2. Edit `config.yaml` with your Plex server URL and Movies library. The token is deliberately account scoped: `isWatched` is evaluated in the Plex session opened with this token.
-3. Keep `settings.dry_run: true` for initial use. Start with `docker compose up` and review the plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file. The startup log lists Plex users and IDs to help configure `accounts[].user_id`.
-4. Verify the recommendations and Plex account context, then set `dry_run: false` to enable collection updates.
+1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to the server owner's Plex token. Set `WEBHOOK_SECRET` to a long random value.
+2. Edit `config.yaml` with your Plex server URL and Movies library. The app uses the owner connection to switch to each configured account for viewing data.
+3. Start with each account's `dry_run: true`. The startup log lists Plex users and IDs under `PLEX USERS`.
+4. Review each account's plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file, then set its `dry_run: false` to enable updates.
 
-The initial version supports exactly one enabled account. `accounts[].token_env` selects the account token. Set `accounts[].user_id` to filter webhook events by Plex account ID. For a managed Home user, use a token/session verified for that managed user; this app does not switch Home users itself.
+Each enabled account needs a Plex `user_id` and a unique `output_collection`. Plex uses ID 1 for the server owner. Other IDs can be copied from the startup log. Collection membership is shared across the library, so each user needs a separate collection name. The owner connection must be able to switch to each user. Verify the viewing state and Home visibility on your server before enabling writes.
+
+```yaml
+accounts:
+  - name: Alex
+    user_id: 1
+    output_collection: Continue Watching - Franchises - Alex
+    dry_run: true
+    max_collection_items: 10
+    publish_home: false
+  - name: Sam
+    user_id: 234567
+    output_collection: Continue Watching - Franchises - Sam
+    dry_run: true
+    max_collection_items: 5
+    publish_home: false
+```
 
 The configured `minimum_collection_size` is an eligibility threshold. It defaults to 2; set it to 1 to include singleton collections. Collections with the configured `ignore_collection_label` are skipped after trimming and case-insensitive comparison.
 
-The combined output is ordered by the most recent account watch activity in each franchise: a franchise's latest Plex `lastViewedAt` among its watched films ranks it ahead of older franchises. Franchises without a Plex watch timestamp sort last; ties are alphabetical. `max_collection_items` caps the total output membership, retaining recommendations from the most recently watched franchises first. Set it to `null` for no item cap. Existing config files using the older `max_changes` key use that value as the cap automatically.
+Each account's output is ordered by its most recent Plex `lastViewedAt` among the watched films in each franchise. Franchises without a watch timestamp sort last, with alphabetical ties. The account's `max_collection_items` caps its output. Set it to `null` for no item cap.
 
 Each sync log shows a `QUALIFYING MOVIES` section with every eligible franchise recommendation, followed by `FINAL COLLECTION ORDER` with the capped, unique output list from first to last. Rows are marked `ADD` or `KEEP`; a separate `MEMBERSHIP CHANGES` section lists removals and additions.
 
@@ -43,13 +59,13 @@ curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
 
 Both endpoints require the secret. Keep this service on a trusted network or behind a reverse proxy with suitable access controls. Do not publish the webhook URL or secret. Plex webhooks require Plex Pass for the server owner/admin, are configured per Plex account, and may not cover manual watch-state edits.
 
-The receiver acknowledges promptly and queues work. A single in-process worker debounces bursts and serializes Plex updates. Startup queues a refresh; Plex connection attempts use bounded retries. `/health` reports process health and the most recent Plex connectivity/error state.
+The receiver queues the affected account and movie. One worker combines bursts by account and processes updates in order. Events arriving during a refresh remain pending. Startup and manual refreshes reconcile all enabled accounts. Failed accounts are queued again after a delay. `/health` reports connectivity and the latest refresh error.
 
 ## Safety and collection visibility
 
 Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state and ordering, selects at most `max_collection_items` recommendations, and computes the membership diff. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist; PlexAPI requires a seed movie for creating a regular collection, so the app removes that seed immediately when it needs to create an empty collection.
 
-The app can publish the output row to the Plex Home screen through PlexAPI's managed-hub visibility API. Set `settings.publish_home: true`; the setting is false by default and only applies when `dry_run` is false. Verify the result in the intended Plex client/account after the first write. PlexAPI exposes this through `collection.visibility().promoteHome()` and also supports Recommended/Shared visibility controls; only Home visibility is used here.
+The app can request Home promotion for an account's output row by setting `publish_home: true` when its `dry_run` is false. PlexAPI exposes Home and shared Home visibility, and individual user visibility may depend on the server's permissions and behavior. Verify the result in the intended Plex client and account after the first write.
 
 ## Container and logs
 
@@ -59,10 +75,19 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-Port 9123 is exposed on the Docker host; restrict it with host firewall or reverse-proxy rules. `./logs` is persistent. Each application/container start opens a new UTC-dated numbered log file, for example `franchise-manager 2026-12-16 1.log`; subsequent starts that same day use `2`, `3`, and so on. Files dated more than 30 days ago are removed at startup. A running container keeps writing to its startup file across webhook-triggered refreshes. Credentials are not intentionally logged. Uvicorn access logging is disabled so the secret webhook URL is not written to access logs.
+Port 9123 is exposed on the Docker host. `./logs` is persistent. Each application/container start opens a new UTC-dated numbered log file, for example `franchise-manager 2026-12-16 1.log`. The `franchise-data` Docker volume stores the SQLite database across container replacements.
 
-Each startup and each accepted refresh request performs a fresh Plex scan of source collections, their members, labels, and account watched state. That keeps collection label and membership edits visible on the next refresh. The application does not cache this source data in YAML: a daily snapshot could miss changes made before the next refresh. The queue coalesces bursts of webhook events; consider caching only if scan duration becomes a measured problem, with an explicit invalidation path for manual refreshes and collection changes.
+The shared collection structure is cached in memory. When a refresh occurs after the TTL, the app reads the structure again. If it changed, all accounts are reconciled. SQLite stores watched status and the last viewed time for each account and movie. A movie scrobble refreshes that movie's state for the affected account. Startup, manual refreshes and scheduled reconciliation read the account's library view to catch missed events and manual watch changes.
+
+```yaml
+cache:
+  database: /app/data/franchise-manager.db
+  collection_ttl_minutes: 60
+  reconcile_interval_minutes: 1440
+```
+
+The TTL is checked when work runs. The reconciliation interval schedules a full refresh even when no webhooks arrive. Set both values in minutes.
 
 ## Current verification limits
 
-The implementation uses PlexAPI's account-token session for collection reads, each movie's `isWatched` property, and `lastViewedAt` ordering. Confirm these account-specific values against the actual server before disabling dry-run. Also verify collection creation/removal and homepage visibility on a disposable collection before production writes. Plex webhook scrobble is playback-threshold based, not a general watched-state change event.
+The app reads `isWatched` and `lastViewedAt` in each switched account's Plex session. Confirm these values against your server before disabling dry-run. A missing timestamp sorts last. Plex webhook scrobble is playback-threshold based and may miss manual watched changes. Collection visibility and Home promotion can vary by account and server permissions.

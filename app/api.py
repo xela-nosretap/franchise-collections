@@ -65,9 +65,16 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         server_uuid = server.get("uuid") if isinstance(server, dict) else None
         metadata = body.get("Metadata") or {}
         media_key = metadata.get("ratingKey") if isinstance(metadata, dict) else None
-        if config.account.user_id is not None and str(account_id) != str(config.account.user_id):
+        try:
+            user_id = int(account_id)
+        except (TypeError, ValueError):
+            user_id = None
+        if user_id not in {account.user_id for account in config.accounts}:
             logger.info("%s | Ignored webhook event=%s reason=account mismatch account_id=%s", account_label, event, account_id)
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
+        if service.server_uuid and server_uuid != service.server_uuid:
+            logger.info("%s | Ignored webhook reason=wrong server", account_label)
+            return JSONResponse({"status": "ignored", "reason": "wrong server"})
         if event not in RELEVANT_EVENTS:
             logger.info("%s | Ignored webhook event=%s", account_label, event or "unknown")
             return JSONResponse({"status": "ignored", "event": event or "unknown"})
@@ -88,7 +95,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
             )
             return JSONResponse({"status": "ignored", "reason": "wrong library"})
 
-        service.enqueue(f"webhook:{event}")
+        service.enqueue(f"webhook:{event}", user_id, str(media_key) if media_key is not None else None)
         logger.info(
             "%s | Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
             account_label,
@@ -109,7 +116,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
             supplied = authorization[7:].strip()
         if not _secret_matches(supplied, webhook_secret):
             raise HTTPException(status_code=401, detail="Valid X-Refresh-Token or Bearer token required")
-        accepted = service.enqueue("manual")
+        accepted = service.enqueue("manual", force=True)
         return JSONResponse({"status": "queued" if accepted else "coalesced", "accepted": True})
 
     @app.get("/health")

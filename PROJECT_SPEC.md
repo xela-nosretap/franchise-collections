@@ -5,7 +5,7 @@
 Build a small, focused Docker application called **Plex Franchise
 Manager**.
 
-Its purpose is to maintain one Plex movie collection named:
+Its purpose is to maintain a Plex movie collection for each configured account, for example:
 
 `Continue Watching - Franchises`
 
@@ -13,9 +13,9 @@ The collection should contain the next eligible unwatched film from each
 franchise collection in the user's Plex Movies library.
 
 The application should use the Plex API to read collections and
-account-specific viewing status, then update the single output
-collection. Plex webhooks should trigger updates when relevant playback
-events occur. There should be no routine polling schedule.
+account-specific viewing status, then update each account's output
+collection. Plex webhooks trigger updates when relevant playback
+events occur. Scheduled reconciliation catches missed changes.
 
 This document is the initial product and technical specification for
 implementation in Codex. Where Plex API or PlexAPI behaviour is
@@ -71,7 +71,7 @@ For each eligible source collection:
     franchise must not appear in the output.
 4.  If at least one film has been watched, identify the **first
     unwatched film in the franchise's viewing order**.
-5.  Add that one film to the combined output collection.
+5.  Add that one film to the account's output collection.
 6.  If every film has been watched, the franchise contributes no
     recommendation.
 
@@ -88,13 +88,13 @@ highest-numbered watched film". The required rule is the first unwatched
 film in the ordered collection, provided at least one film in that
 collection is watched.
 
-### 2.4 One combined output collection
+### 2.4 One output collection per account
 
-Create and maintain exactly one output collection:
+Create and maintain one output collection per account, for example
 
 `Continue Watching - Franchises`
 
-- It contains at most one recommended movie per eligible source
+- Each contains at most one recommended movie per eligible source
   franchise.
 - It is intended to appear as one row/section on the Plex homepage.
 - Do not create a separate output collection or homepage row for each
@@ -108,17 +108,12 @@ Create and maintain exactly one output collection:
 
 ### 2.5 Account support
 
-Initial version:
-
-- Use one explicitly configured Plex account.
+- Use explicitly configured Plex accounts with unique output collection names.
 - Watched status must be account-specific.
 - Do not accidentally use a server-wide, administrator-default, or
   combined-user watched state.
-- Keep the configuration structure extensible so multiple accounts can
-  be added later.
-- Multi-account behaviour is **not** part of the initial
-  implementation. Do not design a complex multi-user output strategy
-  prematurely.
+- Share collection structure across accounts and retain viewing state per account.
+- Queue updates by account and serialize Plex updates.
 
 ### 2.6 Ordering
 
@@ -146,7 +141,7 @@ Some franchises have alternate timelines, reboots, or unusual
 release/viewing orders. The custom-order mechanism must allow the user
 to specify the intended sequence.
 
-Order the combined output collection by each franchise's most recent
+Order each output collection by each franchise's most recent
 watched activity for the configured account, newest first. Use the latest
 `lastViewedAt` among that franchise's watched films; missing timestamps
 sort last, with deterministic franchise-title tie-breaking.
@@ -304,8 +299,16 @@ plex:
 accounts:
   - name: Primary
     enabled: true
-    # Account-specific identity / authentication details
-    # should be added only after verifying the PlexAPI approach.
+    user_id: 1
+    output_collection: Continue Watching - Franchises
+    dry_run: true
+    max_collection_items: 10
+    publish_home: false
+
+cache:
+  database: /app/data/franchise-manager.db
+  collection_ttl_minutes: 60
+  reconcile_interval_minutes: 1440
 
 webhook:
   host: 0.0.0.0
@@ -315,9 +318,7 @@ webhook:
 
 settings:
   ignore_collection_label: ignoreFranchises
-  output_collection: Continue Watching - Franchises
   minimum_collection_size: 2
-  dry_run: true
 
 ordering:
   default: release_date
@@ -376,8 +377,8 @@ Keep the image small: - Use a suitable Python slim base image. - Install
 only required runtime dependencies. - Use a non-root user where
 practical. - Do not install compilers or build tools in the final image
 unless genuinely required. - Use a `.dockerignore` to exclude logs,
-secrets, local caches, and development files. - Persist only the logs
-directory initially; avoid adding unnecessary volumes or state stores.
+secrets, local caches, and development files. Persist logs and the
+SQLite viewing database in Docker volumes.
 
 Likely dependencies: - `plexapi` - `fastapi` - `uvicorn` - `PyYAML` -
 Any small multipart parsing dependency required by Plex's actual webhook
@@ -538,8 +539,8 @@ refresh, and health check.
 
 ### Phase 4 --- Safe collection synchronisation
 
-Implement dry-run output first, then create/update the single output
-collection with conservative failure handling.
+Implement dry-run output first, then create or update each account's
+output collection with conservative failure handling.
 
 ### Phase 5 --- Docker packaging and documentation
 
@@ -555,12 +556,9 @@ controlled writes and verify the Plex homepage row.
 
 Do not implement these unless requested later:
 
-- Multiple account-specific output collections or merged multi-user
-  recommendations.
+- Merged multi-user recommendations.
 - A web-based administration UI.
-- A database.
 - Redis or an external message broker.
-- Scheduled polling.
 - Separate homepage rows per franchise.
 - Automatic creation or restructuring of source franchise collections.
 - Automatic discovery of franchise relationships outside the user's
@@ -589,16 +587,15 @@ Before writing the full application:
 10. Update this document and the README if implementation decisions
     differ from the proposed design.
 
-**Primary product outcome:** one reliable, automatically maintained Plex
-homepage row showing the next unwatched film from every franchise the
-user has started, excluding collections labelled `ignoreFranchises`.
+**Primary product outcome:** automatically maintained Plex collections
+showing each user's next unwatched film from every franchise they have
+started, excluding collections labelled `ignoreFranchises`.
 
 ## 13. Initial implementation decisions
 
-- The first version accepts exactly one enabled account and uses that
-  account's configured Plex token for library reads and `isWatched`
-  evaluation. Confirm the watch state against the live Plex server
-  before setting `dry_run: false`.
+- The server owner token connects to Plex. The app switches to each
+  configured account for viewing state. Confirm that state against the
+  live server before setting the account's `dry_run: false`.
 - `minimum_collection_size` is treated as an explicit eligibility
   threshold; collections below it are skipped. Set it to `1` to include
   singleton collections.
@@ -606,7 +603,7 @@ user has started, excluding collections labelled `ignoreFranchises`.
   `WEBHOOK_SECRET`: Plex webhooks use a secret URL path, while manual
   refresh uses `X-Refresh-Token` or a Bearer token. Webhook event logs
   omit the request path so the URL secret is not recorded.
-- Home visibility can be enabled with `settings.publish_home`; it uses
+- Home visibility can be enabled per account with `publish_home`; it uses
   PlexAPI's `collection.visibility().promoteHome()` and is off by default.
 - Webhook refreshes are limited to `media.scrobble` events whose payload
   media type is `movie`. When `plex.library_id` is configured, events from
@@ -614,8 +611,7 @@ user has started, excluding collections labelled `ignoreFranchises`.
 - Plex writes are disabled by default. `max_collection_items` caps output
   membership, prioritizing most recently watched franchises; membership
   diffs only affect the named output collection.
-- Each startup and refresh currently re-reads collection membership,
-  labels, and watched state from Plex. A future configurable cache TTL
-  may reduce repeated topology reads, but cached collection labels and
-  membership could remain stale until expiry; a manual refresh should
-  force a fresh scan.
+- Shared collection structure is cached until its configurable expiry.
+  SQLite stores viewing state per account. Startup and scheduled
+  reconciliation refresh all accounts, and manual refresh forces a
+  fresh collection scan.

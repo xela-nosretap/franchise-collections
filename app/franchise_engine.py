@@ -14,7 +14,7 @@ class Recommendation:
     last_watched_at: datetime | None = None
 
 
-def choose_recommendation(collection_name: str, movies: Iterable[Any], watched: dict[str, bool], mode: str = "release_date", custom: list[Any] | None = None) -> Recommendation | None:
+def choose_recommendation(collection_name: str, movies: Iterable[Any], watched: dict[str, bool], mode: str = "release_date", custom: list[Any] | None = None, watched_dates: dict[str, datetime | None] | None = None) -> Recommendation | None:
     ordered = order_movies(list(movies), mode, custom)
     if not ordered:
         return None
@@ -28,7 +28,7 @@ def choose_recommendation(collection_name: str, movies: Iterable[Any], watched: 
     for item, key in zip(ordered, keys):
         if not watched.get(key, False):
             continue
-        value = getattr(item, "lastViewedAt", None)
+        value = watched_dates.get(key) if watched_dates is not None else getattr(item, "lastViewedAt", None)
         if isinstance(value, datetime):
             if value.tzinfo is None:
                 value = value.replace(tzinfo=timezone.utc)
@@ -37,10 +37,10 @@ def choose_recommendation(collection_name: str, movies: Iterable[Any], watched: 
     return Recommendation(collection=collection_name, movie=next_movie, last_watched_at=most_recent)
 
 
-def calculate_recommendations(collections: Iterable[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]]) -> list[Recommendation]:
+def calculate_recommendations(collections: Iterable[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], watched_dates: dict[str, datetime | None] | None = None) -> list[Recommendation]:
     recommendations = []
     for name, movies, watched, mode, custom in collections:
-        result = choose_recommendation(name, movies, watched, mode, custom)
+        result = choose_recommendation(name, movies, watched, mode, custom, watched_dates)
         if result is not None:
             recommendations.append(result)
     # Newest franchise activity first. Missing Plex watch timestamps sort last;

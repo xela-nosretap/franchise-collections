@@ -5,7 +5,6 @@ from typing import Any
 
 from .config import AppConfig
 from .ordering import order_movies
-from .watch_history import watched_by_configured_account
 
 logger = logging.getLogger(__name__)
 
@@ -35,11 +34,11 @@ def scan_collections(section: Any, config: AppConfig) -> list[tuple[str, list[An
 
     scanned = []
     ignored_label = config.settings.ignore_collection_label.strip().casefold()
-    output_name = config.settings.output_collection.strip().casefold()
+    output_names = {account.output_collection.strip().casefold() for account in config.accounts} | set(config.excluded_outputs)
     default_mode = config.ordering.default
     for collection in collections:
         name = str(getattr(collection, "title", ""))
-        if name.strip().casefold() == output_name:
+        if name.strip().casefold() in output_names:
             logger.info("Skipping collection=%r reason=output collection", name)
             continue
         if any(label.strip().casefold() == ignored_label for label in _labels(collection)):
@@ -61,15 +60,10 @@ def scan_collections(section: Any, config: AppConfig) -> list[tuple[str, list[An
         custom = _custom_order(config, collection)
         mode = "custom" if custom is not None else default_mode
         ordered = order_movies(movies, mode, custom)
-        watched: dict[str, bool] = {}
         for movie in ordered:
             key = str(getattr(movie, "ratingKey", ""))
             if not key:
                 raise ScanError(f"Movie without ratingKey in collection {name!r}")
-            try:
-                watched[key] = watched_by_configured_account(movie)
-            except Exception as exc:
-                raise ScanError(f"Unable to retrieve watched status for {getattr(movie, 'title', key)!r}") from exc
         logger.info("Scanned collection=%r movies=%d", name, len(ordered))
-        scanned.append((name, ordered, watched, mode, custom))
+        scanned.append((name, ordered, {}, mode, custom))
     return scanned
