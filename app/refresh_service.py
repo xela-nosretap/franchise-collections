@@ -137,6 +137,8 @@ class RefreshService:
                     self._pending[uid].update(keys)
                     accepted |= len(self._pending[uid]) != before
         self._force |= force
+        logger.debug("REFRESH QUEUE | pending_accounts=%d | force=%s | targeted=%s",
+                     len(self._pending), self._force, movie_key is not None)
         if self._pending:
             self._wake.set()
         logger.info("Refresh %s reason=%s user_id=%s", "queued" if accepted else "coalesced", reason, user_id or "all")
@@ -213,7 +215,11 @@ class RefreshService:
         self._log_plex_accounts(server)
         section = get_movie_section(server, self.config)
         scope = f"{server.machineIdentifier}:{section.key}"
-        if force or self._topology is None or time.monotonic() - self._cached_at >= self.config.cache.collection_ttl_minutes * 60:
+        cache_age = time.monotonic() - self._cached_at
+        cache_expired = cache_age >= self.config.cache.collection_ttl_minutes * 60
+        logger.debug("COLLECTION CACHE | present=%s | age_seconds=%.1f | expired=%s | forced=%s",
+                     self._topology is not None, cache_age, cache_expired, force)
+        if force or self._topology is None or cache_expired:
             topology = scan_collections(section, self.config)
             signature = tuple((name, tuple(str(movie.ratingKey) for movie in movies), mode, repr(custom), labels)
                               for name, movies, _, mode, custom, labels in topology)
@@ -225,6 +231,9 @@ class RefreshService:
                 pending = {uid: None for uid in self._accounts}
                 self._unavailable_movies.clear()
                 logger.info("Collection structure changed; reconciling all accounts")
+            logger.debug("COLLECTION CACHE REFRESHED | collections=%d | changed=%s", len(topology), changed)
+        else:
+            logger.debug("COLLECTION CACHE HIT | collections=%d", len(self._topology))
         topology = self._topology
         results, errors = {}, {}
         users = None
@@ -257,6 +266,8 @@ class RefreshService:
                 movies = {str(movie.ratingKey): movie for _, members, _, _, _ in account_topology for movie in members}
                 states = self.store.read(scope, uid)
                 unavailable = self._unavailable_movies.get(uid, set())
+                logger.debug("VIEWING CACHE | source_movies=%d | cached=%d | unavailable=%d | full_refresh=%s",
+                             len(movies), len(states), len(unavailable), keys is None or not movies.keys() <= states.keys() | unavailable)
                 if keys is None or not movies.keys() <= states.keys() | unavailable:
                     # Read the account's library view once to obtain its watch state.
                     states = {str(movie.ratingKey): _state(movie) for movie in user_section.all()

@@ -34,6 +34,7 @@ def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
     except Exception as exc:
         raise ScanError("Unable to enumerate source collections") from exc
 
+    logger.debug("COLLECTION SCAN START | collections=%d", len(collections))
     scanned = []
     ignored_label = config.settings.ignore_collection_label.strip().casefold()
     output_names = {account.output_collection.strip().casefold() for account in config.accounts} | set(config.excluded_outputs)
@@ -69,4 +70,7 @@ def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
                 raise ScanError(f"Movie without ratingKey in collection {name!r}")
         logger.info("Scanned collection=%r movies=%d", name, len(ordered))
         scanned.append((name, ordered, {}, mode, custom, labels))
+        logger.debug("COLLECTION SCAN ITEM | movies=%d | ordering=%s | labels=%d",
+                     len(ordered), mode, len(labels))
+    logger.debug("COLLECTION SCAN COMPLETE | eligible=%d | total=%d", len(scanned), len(collections))
     return scanned
