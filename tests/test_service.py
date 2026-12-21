@@ -48,6 +48,8 @@ class ConfigValidationTests(unittest.TestCase):
             self._load("plex:\n  url: http://localhost:32400\naccounts: {}\n")
         with self.assertRaises(ValueError):
             self._load("plex:\n  url: http://localhost:32400\naccounts:\n  - name: '   '\n    user_id: 1\n")
+        with self.assertRaises(ValueError):
+            self._load("plex:\n  url: http://localhost:32400\naccounts:\n  - name: Alex\n    user_id: 1\nlogging:\n  redact: 'false'\n")
 
 
 class RefreshServiceTests(unittest.TestCase):

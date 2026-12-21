@@ -72,6 +72,8 @@ Port 9123 is exposed on the Docker host. `./logs` is persistent. The app writes 
 
 The first log entry on a new UTC day opens that day's file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates.
 
+Credentials (`PLEX_TOKEN`, `WEBHOOK_SECRET`, `X-Plex-Token` query values, and `/webhook/plex/<secret>` paths) are always scrubbed from log output. Set `logging.redact: true` to additionally redact Plex user/account IDs, account names, `server_uuid`, `library_section_id`, `rating_key`/`media_key`, and `/library/metadata/<id>` paths (useful when sharing logs for troubleshooting). Leave it `false` during initial setup so `PLEX SERVER ACCOUNTS` shows the IDs to copy into `config.yaml`.
+
 For an existing SQLite file that the container can read but cannot write, set
 `cache.recover_readonly_database: true` to opt into a startup recovery. The app
 creates a SQLite backup beside the database and replaces the original with a

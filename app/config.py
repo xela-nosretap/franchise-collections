@@ -59,6 +59,7 @@ class LoggingConfig:
     level: str = "INFO"
     directory: str = "/app/logs"
     retention_days: int = 30
+    redact: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,9 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     retention = int(logging_raw.get("retention_days", 30))
     if retention < 1:
         raise ValueError("logging.retention_days must be at least 1")
+    redact = logging_raw.get("redact", False)
+    if not isinstance(redact, bool):
+        raise ValueError("logging.redact must be a boolean")
     legacy_token_env = next((entry.get("token_env") for entry in raw.get("accounts", []) if entry.get("enabled", True)), None)
     cache_raw = raw.get("cache", {})
     ttl = int(cache_raw.get("collection_ttl_minutes", 60))
@@ -182,6 +186,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             level=level,
             directory=str(logging_raw.get("directory", "/app/logs")),
             retention_days=retention,
+            redact=redact,
         ),
         cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval,
                           bool(cache_raw.get("recover_readonly_database", False))),

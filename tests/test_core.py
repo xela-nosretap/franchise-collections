@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from app.collection_manager import _sort_title_matches
 from app.config import LoggingConfig
 from app.franchise_engine import calculate_recommendations
-from app.logging_config import DailyFileHandler, _remove_expired_logs, configure_logging
+from app.logging_config import DailyFileHandler, RedactingFormatter, _remove_expired_logs, configure_logging
 from app.ordering import OrderingError, order_movies
 from app.viewing_store import ViewingStore
 
@@ -129,6 +129,96 @@ class LoggingConfigTests(unittest.TestCase):
                     h.close()
                 for h in previous:
                     root.addHandler(h)
+
+    def test_redacting_formatter_scrubs_secrets_always_and_identifiers_when_enabled(self):
+        fmt = "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s"
+        secrets = ("my-plex-token-xyz", "my-webhook-secret-999")
+        unredacted = RedactingFormatter(fmt, datefmt="%Y-%m-%d %H:%M:%S", redact_identifiers=False, secrets=secrets)
+        redacted = RedactingFormatter(fmt, datefmt="%Y-%m-%d %H:%M:%S", redact_identifiers=True, secrets=secrets)
+
+        def render(formatter: RedactingFormatter, logger_name: str, msg: str, *args) -> str:
+            record = logging.LogRecord(logger_name, logging.INFO, __file__, 1, msg, args, None)
+            return formatter.format(record)
+
+        secret_line = render(
+            unredacted,
+            "app.refresh_service",
+            "GET http://plex:32400/library/metadata/12345?X-Plex-Token=abc999&a=1 /webhook/plex/othersecret %s %s user_id=9554912",
+            "my-plex-token-xyz",
+            "my-webhook-secret-999",
+        )
+        self.assertNotIn("abc999", secret_line)
+        self.assertNotIn("othersecret", secret_line)
+        self.assertNotIn("my-plex-token-xyz", secret_line)
+        self.assertNotIn("my-webhook-secret-999", secret_line)
+        self.assertIn("user_id=9554912", secret_line)
+        self.assertIn("/library/metadata/12345", secret_line)
+
+        api_line = render(
+            redacted,
+            "app.api",
+            "%s | Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
+            "Debbie",
+            "media.scrobble",
+            "movie",
+            "1",
+            "9554912",
+            "uuid-1234",
+            "42",
+        )
+        self.assertNotIn("Debbie", api_line)
+        self.assertNotIn("9554912", api_line)
+        self.assertNotIn("uuid-1234", api_line)
+        self.assertIn("| <redacted> | Webhook received", api_line)
+        self.assertIn("library_section_id=<redacted>", api_line)
+        self.assertIn("account_id=<redacted>", api_line)
+        self.assertIn("server_uuid=<redacted>", api_line)
+        self.assertIn("media_key=<redacted>", api_line)
+
+        library_line = render(
+            redacted,
+            "app.api",
+            "%s | Ignored webhook event=media.scrobble reason=wrong library section_id=%s expected=%s",
+            "Debbie",
+            "2",
+            "1",
+        )
+        self.assertIn("section_id=<redacted> expected=<redacted>", library_line)
+
+        acct_line = render(
+            redacted,
+            "app.refresh_service",
+            "ACCOUNT REFRESH COMPLETE | name=%r | id=%s | unavailable_keys=%s | account=%r",
+            "Debbie",
+            9554912,
+            ["10", "20"],
+            "O'Brien",
+        )
+        self.assertNotIn("Debbie", acct_line)
+        self.assertNotIn("9554912", acct_line)
+        self.assertNotIn("O'Brien", acct_line)
+        self.assertNotIn("10", acct_line)
+        self.assertIn("name=<redacted>", acct_line)
+        self.assertIn("id=<redacted>", acct_line)
+        self.assertIn("unavailable_keys=<redacted>", acct_line)
+        self.assertIn("account=<redacted>", acct_line)
+
+        self.assertIn(
+            "user_id=all",
+            render(redacted, "app.refresh_service", "Refresh queued reason=startup user_id=all"),
+        )
+        self.assertIn(
+            "for account <redacted>",
+            render(redacted, "app.refresh_service", "Unable to read viewing history for account 9554912: boom"),
+        )
+        self.assertIn(
+            "Plex account ID <redacted>",
+            render(redacted, "app.refresh_service", "Plex account ID 9554912 is absent"),
+        )
+        self.assertIn(
+            "/library/metadata/<redacted>",
+            render(redacted, "app.refresh_service", "GET http://plex:32400/library/metadata/12345"),
+        )
 
 
 if __name__ == "__main__":
