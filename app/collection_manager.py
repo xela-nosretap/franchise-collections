@@ -26,6 +26,10 @@ class SyncSafetyError(RuntimeError):
     pass
 
 
+class IncompleteCollectionError(SyncSafetyError):
+    pass
+
+
 def _id(item: Any) -> str:
     return str(getattr(item, "ratingKey", ""))
 
@@ -39,7 +43,7 @@ def _timestamp(recommendation: Recommendation) -> str | None:
     return value.isoformat(timespec="seconds") if value is not None else None
 
 
-def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], config: AppConfig, watched_dates: dict[str, datetime | None] | None = None, account_name: str = "Primary", publish_section: Any = None) -> SyncReport:
+def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]], config: AppConfig, watched_dates: dict[str, datetime | None] | None = None, account_name: str = "Primary", publish_section: Any = None, protected: set[str] | None = None) -> SyncReport:
     ranked = calculate_recommendations(scanned, watched_dates)
     maximum = config.settings.max_collection_items
     unique_ranked: list[Recommendation] = []
@@ -73,6 +77,12 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     current = {_id(item): item for item in current_items}
     add_ids = sorted(set(desired) - set(current))
     remove_ids = sorted(set(current) - set(desired))
+    protected_removals = set(remove_ids) & (protected or set())
+    if protected_removals:
+        raise IncompleteCollectionError(
+            f"Keeping {len(protected_removals)} existing output items from incomplete franchises; "
+            "synchronization paused until their source movies are available"
+        )
     adds = tuple(_title(desired[key]) for key in add_ids)
     removes = tuple(_title(current[key]) for key in remove_ids)
     recommendation_rows = tuple((result.collection, _title(result.movie), _timestamp(result)) for result in selected)

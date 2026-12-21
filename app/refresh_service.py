@@ -7,7 +7,9 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
-from .collection_manager import synchronize
+from plexapi.exceptions import NotFound
+
+from .collection_manager import IncompleteCollectionError, synchronize
 from .collection_scanner import scan_collections
 from .config import AccountConfig, AppConfig
 from .plex_client import PlexAccountNotFound, account_directory, connect, for_account, get_movie_section
@@ -71,7 +73,8 @@ class RefreshService:
         self._cached_at = 0.0
         self._plex_accounts_logged = False
         self._directory_logged = False
-        self._unresolved_accounts: set[int] = set()
+        self._paused_accounts: set[int] = set()
+        self._unavailable_movies: dict[int, set[str]] = {}
         self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
         self.plex_connected = False
@@ -142,10 +145,11 @@ class RefreshService:
             # Retry failed accounts with a full reconciliation. Events received
             # while the worker was running remain in the pending dictionary.
             for uid in errors:
-                if uid not in self._unresolved_accounts:
+                if uid not in self._paused_accounts:
                     asyncio.get_running_loop().call_later(30, self.enqueue, "retry", uid)
 
     def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
+        self._paused_accounts.difference_update(pending)
         self.plex_connected = False
         server = connect(self.config, self.token)
         self.plex_connected = True
@@ -165,6 +169,7 @@ class RefreshService:
             if changed:
                 # New or reordered franchises can affect every account.
                 pending = {uid: None for uid in self._accounts}
+                self._unavailable_movies.clear()
                 logger.info("Collection structure changed; reconciling all accounts")
         topology = self._topology
         movies = {str(movie.ratingKey): movie for _, members, _, _, _ in topology for movie in members}
@@ -183,43 +188,80 @@ class RefreshService:
                 directory_error = exc
         for uid, keys in pending.items():
             account = self._accounts[uid]
-            self._unresolved_accounts.discard(uid)
+            self._paused_accounts.discard(uid)
             try:
                 if uid != 1 and directory_error is not None:
                     raise directory_error
                 user_server = for_account(server, uid, account.plex_user_id, users)
                 user_section = get_movie_section(user_server, self.config)
                 states = self.store.read(scope, uid)
-                if keys is None or not movies.keys() <= states.keys():
+                unavailable = self._unavailable_movies.get(uid, set())
+                if keys is None or not movies.keys() <= states.keys() | unavailable:
                     # Read the account's library view once to obtain its watch state.
                     states = {str(movie.ratingKey): _state(movie) for movie in user_section.all()
                               if str(movie.ratingKey) in movies}
                     missing = movies.keys() - states.keys()
-                    if missing:
-                        raise ValueError(f"{len(missing)} source movies are missing from the account's library view")
+                    unavailable = set()
+                    for key in sorted(missing):
+                        try:
+                            movie = user_server.fetchItem(f"/library/metadata/{key}")
+                        except NotFound:
+                            unavailable.add(key)
+                            continue
+                        if str(getattr(movie, "ratingKey", "")) != key:
+                            raise ValueError(f"Unexpected movie returned for rating key {key}")
+                        states[key] = _state(movie)
+                    self._unavailable_movies[uid] = unavailable
+                    if unavailable:
+                        logger.warning(
+                            "ACCOUNT MOVIES UNAVAILABLE | account=%r | count=%d",
+                            account.name, len(unavailable),
+                        )
+                        for key in sorted(unavailable):
+                            logger.warning("  UNAVAILABLE MOVIE | title=%r | rating_key=%s",
+                                           getattr(movies[key], "title", key), key)
                     _fill_missing_dates(server, uid, states)
                     self.store.save(scope, uid, states, replace=True)
                 else:
                     updates = {}
-                    for key in keys & movies.keys():
-                        movie = user_server.fetchItem(f"/library/metadata/{key}")
+                    for key in (keys & movies.keys()) - unavailable:
+                        try:
+                            movie = user_server.fetchItem(f"/library/metadata/{key}")
+                        except NotFound:
+                            unavailable.add(key)
+                            states.pop(key, None)
+                            self._unavailable_movies[uid] = unavailable
+                            logger.warning("UNAVAILABLE MOVIE | account=%r | title=%r | rating_key=%s",
+                                           account.name, getattr(movies[key], "title", key), key)
+                            continue
                         updates[key] = _state(movie)
                     _fill_missing_dates(server, uid, updates, targeted=True)
                     self.store.save(scope, uid, updates, replace=False)
                     states.update(updates)
-                scanned = [(name, members, {str(m.ratingKey): states[str(m.ratingKey)][0] for m in members}, mode, custom)
-                           for name, members, _, mode, custom in topology]
+                scanned = []
+                protected = set()
+                for name, members, _, mode, custom in topology:
+                    member_keys = {str(m.ratingKey) for m in members}
+                    if member_keys & unavailable:
+                        protected.update(member_keys)
+                        logger.warning("ACCOUNT FRANCHISE SKIPPED | account=%r | franchise=%r | unavailable_keys=%s",
+                                       account.name, name, sorted(member_keys & unavailable))
+                        continue
+                    scanned.append((name, members, {key: states[key][0] for key in member_keys}, mode, custom))
+                if protected:
+                    logger.warning("ACCOUNT FRANCHISES SKIPPED | account=%r | reason=unavailable movies | protected_movies=%d",
+                                   account.name, len(protected))
                 dates = {key: state[1] for key, state in states.items()}
                 settings = replace(self.config.settings, output_collection=account.output_collection,
                                    dry_run=account.dry_run, max_collection_items=account.max_collection_items,
                                    publish_home=account.publish_home, sort_title=account.sort_title)
                 account_config = replace(self.config, settings=settings)
-                report = synchronize(section, scanned, account_config, dates, account.name, user_section)
+                report = synchronize(section, scanned, account_config, dates, account.name, user_section, protected)
                 results[uid] = report
                 logger.info("ACCOUNT REFRESH COMPLETE | name=%r | id=%s | recommendations=%d | add=%d | remove=%d | dry_run=%s",
                             account.name, uid, len(report.recommendations), len(report.additions), len(report.removals), report.dry_run)
-            except PlexAccountNotFound as exc:
-                self._unresolved_accounts.add(uid)
+            except (PlexAccountNotFound, IncompleteCollectionError) as exc:
+                self._paused_accounts.add(uid)
                 errors[uid] = str(exc)
                 logger.error("Account refresh skipped name=%r user_id=%s: %s; automatic retry paused until the next refresh", account.name, uid, exc)
             except Exception as exc:
