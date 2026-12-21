@@ -6,10 +6,10 @@ Maintains a Plex movie collection for each configured user, containing the next 
 
 1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to the server owner's Plex token. Set `WEBHOOK_SECRET` to a long random value.
 2. Edit `config.yaml` with your Plex server URL and Movies library. The app uses the owner connection to switch to each configured account for viewing data.
-3. Start with each account's `dry_run: true`. The startup log lists server account IDs under `PLEX SERVER ACCOUNTS`. When a secondary account is configured, `PLEX ACCOUNT DIRECTORY` also lists the IDs available through the owner's Plex account.
+3. Start with each account's `dry_run: true`. The startup log lists server account IDs under `PLEX SERVER ACCOUNTS`.
 4. Review each account's plan in `logs/franchise-manager YYYY-MM-DD.log`, then set its `dry_run: false` to enable updates.
 
-Each enabled account needs a Plex `user_id` and a unique `output_collection`. Use the server account ID for `user_id`; the app also uses it to match webhook events. The app uses ID 1 for the server owner. If the account directory lists a different ID, set `plex_user_id` to that account's directory ID. The app passes the resolved directory account to PlexAPI, including for managed users. If an account cannot be found, its refresh is skipped until the next refresh. Collection membership is shared across the library, so each user needs a separate collection name. Verify the viewing state and Home visibility before enabling writes.
+Each enabled account needs a Plex `user_id` and a unique `output_collection`. Use the server account ID for `user_id`; the app also uses it to match webhook events. The app uses ID 1 for the server owner. Collection membership is shared across the library, so each user needs a separate collection name. Verify the viewing state and Home visibility before enabling writes.
 
 ```yaml
 accounts:
@@ -22,8 +22,6 @@ accounts:
     publish_home: false
   - name: Sam
     user_id: 234567
-    # Optional when the Plex account directory ID differs from user_id.
-    # plex_user_id: 765432
     output_collection: Continue Watching - Franchises - Sam
     dry_run: true
     max_collection_items: 5
