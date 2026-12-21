@@ -64,6 +64,10 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     output = outputs[0] if outputs else None
     if output is not None and bool(getattr(output, "smart", False)):
         raise SyncSafetyError("The output collection is smart; refusing membership edits")
+    sort_title = config.settings.sort_title or (str(output.title) if output is not None else config.settings.output_collection)
+    current_sort_title = getattr(output, "titleSort", None) if output is not None else None
+    if current_sort_title != sort_title:
+        logger.info("SORT TITLE PLAN | collection=%r | current=%r | desired=%r", config.settings.output_collection, current_sort_title, sort_title)
 
     current_items = output.items() if output else []
     current = {_id(item): item for item in current_items}
@@ -159,6 +163,10 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
             output.removeItems([current[key] for key in remove_ids])
             for key in remove_ids:
                 logger.info("REMOVED | movie=%r | rating_key=%s", _title(current[key]), key)
+
+    if getattr(output, "titleSort", None) != sort_title:
+        output.editSortTitle(sort_title)
+        logger.info("SORT TITLE UPDATED | collection=%r | sort_title=%r", config.settings.output_collection, sort_title)
 
     if desired:
         ordered_output_items = output.items()

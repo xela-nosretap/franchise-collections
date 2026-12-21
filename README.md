@@ -16,6 +16,7 @@ accounts:
   - name: Alex
     user_id: 1
     output_collection: Continue Watching - Franchises - Alex
+    sort_title: "01 Continue Watching - Franchises - Alex"
     dry_run: true
     max_collection_items: 10
     publish_home: false
@@ -28,6 +29,8 @@ accounts:
     max_collection_items: 5
     publish_home: false
 ```
+
+The optional per-account `sort_title` sets the Plex collection's sort title. When omitted or empty, the app uses the collection name. Existing collections are updated on the next sync when `dry_run` is false. Dry runs log the planned change.
 
 The configured `minimum_collection_size` is an eligibility threshold. It defaults to 2; set it to 1 to include singleton collections. Collections with the configured `ignore_collection_label` are skipped after trimming and case-insensitive comparison.
 

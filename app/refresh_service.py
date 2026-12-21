@@ -212,7 +212,7 @@ class RefreshService:
                 dates = {key: state[1] for key, state in states.items()}
                 settings = replace(self.config.settings, output_collection=account.output_collection,
                                    dry_run=account.dry_run, max_collection_items=account.max_collection_items,
-                                   publish_home=account.publish_home)
+                                   publish_home=account.publish_home, sort_title=account.sort_title)
                 account_config = replace(self.config, settings=settings)
                 report = synchronize(section, scanned, account_config, dates, account.name, user_section)
                 results[uid] = report

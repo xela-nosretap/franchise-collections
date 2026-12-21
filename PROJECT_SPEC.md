@@ -301,6 +301,7 @@ accounts:
     enabled: true
     user_id: 1
     output_collection: Continue Watching - Franchises
+    # sort_title: "01 Continue Watching - Franchises"
     dry_run: true
     max_collection_items: 10
     publish_home: false
@@ -417,6 +418,10 @@ in the owner's Plex account directory when the IDs differ. Resolve the
 directory user before switching sessions. Log both directories separately
 and skip automatic retries for an absent directory account until the next
 refresh.
+
+Each account may specify `sort_title` for its output collection. When
+omitted or empty, use the collection name. Apply changes to existing and
+new output collections during synchronization, respecting dry-run mode.
 
 ## 8. Functional examples and acceptance criteria
 
