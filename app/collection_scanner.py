@@ -8,6 +8,8 @@ from .ordering import order_movies
 
 logger = logging.getLogger(__name__)
 
+SourceCollection = tuple[str, list[Any], dict[str, bool], str, list[Any] | None, frozenset[str]]
+
 
 class ScanError(RuntimeError):
     pass
@@ -26,7 +28,7 @@ def _custom_order(config: AppConfig, collection: Any) -> list[Any] | None:
     return list(entries) if entries is not None else None
 
 
-def scan_collections(section: Any, config: AppConfig) -> list[tuple[str, list[Any], dict[str, bool], str, list[Any] | None]]:
+def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
     try:
         collections = section.collections()
     except Exception as exc:
@@ -41,7 +43,8 @@ def scan_collections(section: Any, config: AppConfig) -> list[tuple[str, list[An
         if name.strip().casefold() in output_names:
             logger.info("Skipping collection=%r reason=output collection", name)
             continue
-        if any(label.strip().casefold() == ignored_label for label in _labels(collection)):
+        labels = frozenset(label.strip().casefold() for label in _labels(collection))
+        if ignored_label and ignored_label in labels:
             logger.info("Skipping collection=%r reason=exclusion label", name)
             continue
         try:
@@ -65,5 +68,5 @@ def scan_collections(section: Any, config: AppConfig) -> list[tuple[str, list[An
             if not key:
                 raise ScanError(f"Movie without ratingKey in collection {name!r}")
         logger.info("Scanned collection=%r movies=%d", name, len(ordered))
-        scanned.append((name, ordered, {}, mode, custom))
+        scanned.append((name, ordered, {}, mode, custom, labels))
     return scanned

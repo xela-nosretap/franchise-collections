@@ -13,6 +13,8 @@ accounts:
     output_collection: Continue Watching - Franchises
     # Optional. Defaults to the collection name.
     # sort_title: "01 Continue Watching - Franchises"
+    # Optional additional exclusion label for this account.
+    # ignore_collection_label: ignoreForPrimary
     dry_run: true
     max_collection_items: 10
     publish_home: false
@@ -22,6 +24,7 @@ accounts:
   #   plex_user_id: 765432  # Optional ID from PLEX ACCOUNT DIRECTORY
   #   output_collection: Continue Watching - Franchises - Secondary
   #   sort_title: "02 Continue Watching - Franchises - Secondary"
+  #   ignore_collection_label: ignoreForSecondary
   #   dry_run: true
   #   max_collection_items: 5
   #   publish_home: false

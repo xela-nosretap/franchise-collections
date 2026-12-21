@@ -52,6 +52,9 @@ Requirements:
   comparison after trimming whitespace, unless Plex's label semantics
   require a different approach.
 - Make the label configurable in `config.yaml`.
+- Allow an optional additional exclusion label per account. The global
+  label excludes collections for all accounts, while the account label
+  excludes them only for that account.
 - Adding or removing the label in Plex should take effect on the next
   refresh without editing configuration or restarting the container.
 - Log skipped collections and the reason.

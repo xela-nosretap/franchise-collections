@@ -161,8 +161,8 @@ class RefreshService:
         scope = f"{server.machineIdentifier}:{section.key}"
         if force or self._topology is None or time.monotonic() - self._cached_at >= self.config.cache.collection_ttl_minutes * 60:
             topology = scan_collections(section, self.config)
-            signature = tuple((name, tuple(str(movie.ratingKey) for movie in movies), mode, repr(custom))
-                              for name, movies, _, mode, custom in topology)
+            signature = tuple((name, tuple(str(movie.ratingKey) for movie in movies), mode, repr(custom), labels)
+                              for name, movies, _, mode, custom, labels in topology)
             changed = signature != self._signature
             self._topology, self._signature = topology, signature
             self._cached_at = time.monotonic()
@@ -172,7 +172,6 @@ class RefreshService:
                 self._unavailable_movies.clear()
                 logger.info("Collection structure changed; reconciling all accounts")
         topology = self._topology
-        movies = {str(movie.ratingKey): movie for _, members, _, _, _ in topology for movie in members}
         results, errors = {}, {}
         users = None
         directory_error = None
@@ -194,6 +193,15 @@ class RefreshService:
                     raise directory_error
                 user_server = for_account(server, uid, account.plex_user_id, users)
                 user_section = get_movie_section(user_server, self.config)
+                ignored_label = (account.ignore_collection_label or "").strip().casefold()
+                account_topology = []
+                for name, members, watched, mode, custom, labels in topology:
+                    if ignored_label and ignored_label in labels:
+                        logger.info("ACCOUNT FRANCHISE SKIPPED | account=%r | franchise=%r | reason=account exclusion label | label=%r",
+                                    account.name, name, account.ignore_collection_label)
+                        continue
+                    account_topology.append((name, members, watched, mode, custom))
+                movies = {str(movie.ratingKey): movie for _, members, _, _, _ in account_topology for movie in members}
                 states = self.store.read(scope, uid)
                 unavailable = self._unavailable_movies.get(uid, set())
                 if keys is None or not movies.keys() <= states.keys() | unavailable:
@@ -240,7 +248,7 @@ class RefreshService:
                     states.update(updates)
                 scanned = []
                 protected = set()
-                for name, members, _, mode, custom in topology:
+                for name, members, _, mode, custom in account_topology:
                     member_keys = {str(m.ratingKey) for m in members}
                     if member_keys & unavailable:
                         protected.update(member_keys)

@@ -34,6 +34,8 @@ The optional per-account `sort_title` sets the Plex collection's sort title. Whe
 
 The configured `minimum_collection_size` is an eligibility threshold. It defaults to 2; set it to 1 to include singleton collections. Collections with the configured `ignore_collection_label` are skipped after trimming and case-insensitive comparison.
 
+The global `settings.ignore_collection_label` applies to every account. An account may also set `ignore_collection_label` to exclude additional source collections for that account only. For example, set `ignore_collection_label: ignoreForAlex` on Alex's account and apply the `ignoreForAlex` label to collections in Plex. Both labels use trimmed, case-insensitive matching. Omitting the account label leaves only the global exclusion in effect.
+
 Each account's output is ordered by its most recent Plex `lastViewedAt` among the watched films in each franchise. Franchises without a watch timestamp sort last, with alphabetical ties. The account's `max_collection_items` caps its output. Set it to `null` for no item cap.
 
 Each sync log shows a `QUALIFYING MOVIES` section with every eligible franchise recommendation, followed by `FINAL COLLECTION ORDER` with the capped, unique output list from first to last. Rows are marked `ADD` or `KEEP`; a separate `MEMBERSHIP CHANGES` section lists removals and additions.

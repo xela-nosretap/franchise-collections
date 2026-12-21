@@ -26,6 +26,7 @@ class AccountConfig:
     publish_home: bool
     plex_user_id: int | None = None
     sort_title: str | None = None
+    ignore_collection_label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,10 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         sort_title = entry.get("sort_title")
         if sort_title is not None and not isinstance(sort_title, str):
             raise ValueError("sort_title must be a string or null")
-        accounts.append(AccountConfig(name, user_id, output, bool(entry.get("dry_run", settings_raw.get("dry_run", True))), int(limit) if limit is not None else None, bool(entry.get("publish_home", settings_raw.get("publish_home", False))), plex_user_id, sort_title or None))
+        ignore_label = entry.get("ignore_collection_label")
+        if ignore_label is not None and not isinstance(ignore_label, str):
+            raise ValueError("Account ignore_collection_label must be a string or null")
+        accounts.append(AccountConfig(name, user_id, output, bool(entry.get("dry_run", settings_raw.get("dry_run", True))), int(limit) if limit is not None else None, bool(entry.get("publish_home", settings_raw.get("publish_home", False))), plex_user_id, sort_title or None, ignore_label or None))
     if not accounts:
         raise ValueError("At least one enabled account is required")
     default_limit = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 10))
