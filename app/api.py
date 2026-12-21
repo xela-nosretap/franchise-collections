@@ -71,29 +71,18 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         except (TypeError, ValueError):
             user_id = None
         if user_id not in configured_user_ids:
-            logger.info("%s | Ignored webhook event=%s reason=account mismatch account_id=%s", account_label, event, account_id)
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
         if service.server_uuid and server_uuid != service.server_uuid:
-            logger.info("%s | Ignored webhook reason=wrong server", account_label)
             return JSONResponse({"status": "ignored", "reason": "wrong server"})
         if event not in RELEVANT_EVENTS:
-            logger.info("%s | Ignored webhook event=%s", account_label, event or "unknown")
             return JSONResponse({"status": "ignored", "event": event or "unknown"})
 
         media_type = str(metadata.get("type", "")).casefold() if isinstance(metadata, dict) else ""
         if media_type != "movie":
-            logger.info("%s | Ignored webhook event=%s reason=not a movie media_type=%s", account_label, event, media_type or "unknown")
             return JSONResponse({"status": "ignored", "reason": "not a movie"})
 
         library_section_id = metadata.get("librarySectionID") if isinstance(metadata, dict) else None
         if config.plex.library_id is not None and str(library_section_id) != str(config.plex.library_id):
-            logger.info(
-                "%s | Ignored webhook event=%s reason=wrong library section_id=%s expected=%s",
-                account_label,
-                event,
-                library_section_id,
-                config.plex.library_id,
-            )
             return JSONResponse({"status": "ignored", "reason": "wrong library"})
 
         service.enqueue(f"webhook:{event}", user_id, str(media_key) if media_key is not None else None)
