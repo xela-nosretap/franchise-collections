@@ -411,6 +411,13 @@ configurable maximum output size; when eligible recommendations exceed
 it, retain the recommendations from the most recently watched franchises
 first.
 
+For secondary accounts, `user_id` identifies the Plex server account and
+webhook. An optional `plex_user_id` identifies the corresponding account
+in the owner's Plex account directory when the IDs differ. Resolve the
+directory user before switching sessions. Log both directories separately
+and skip automatic retries for an absent directory account until the next
+refresh.
+
 ## 8. Functional examples and acceptance criteria
 
 ### Example A: Basic progression

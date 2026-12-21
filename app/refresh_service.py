@@ -10,7 +10,7 @@ from typing import Any
 from .collection_manager import synchronize
 from .collection_scanner import scan_collections
 from .config import AccountConfig, AppConfig
-from .plex_client import connect, for_account, get_movie_section
+from .plex_client import PlexAccountNotFound, account_directory, connect, for_account, get_movie_section
 from .watch_history import watched_by_configured_account
 from .viewing_store import ViewingStore
 
@@ -70,6 +70,8 @@ class RefreshService:
         self._signature = None
         self._cached_at = 0.0
         self._plex_accounts_logged = False
+        self._directory_logged = False
+        self._unresolved_accounts: set[int] = set()
         self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
         self.plex_connected = False
@@ -140,7 +142,8 @@ class RefreshService:
             # Retry failed accounts with a full reconciliation. Events received
             # while the worker was running remain in the pending dictionary.
             for uid in errors:
-                asyncio.get_running_loop().call_later(30, self.enqueue, "retry", uid)
+                if uid not in self._unresolved_accounts:
+                    asyncio.get_running_loop().call_later(30, self.enqueue, "retry", uid)
 
     def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
         self.plex_connected = False
@@ -166,10 +169,25 @@ class RefreshService:
         topology = self._topology
         movies = {str(movie.ratingKey): movie for _, members, _, _, _ in topology for movie in members}
         results, errors = {}, {}
+        users = None
+        directory_error = None
+        if any(uid != 1 for uid in pending):
+            try:
+                users = account_directory(server)
+                if not self._directory_logged:
+                    logger.info("PLEX ACCOUNT DIRECTORY | count=%d", len(users))
+                    for uid, user in sorted(users.items()):
+                        logger.info("  PLEX ACCOUNT | name=%r | plex_user_id=%s", user.title, uid)
+                    self._directory_logged = True
+            except Exception as exc:
+                directory_error = exc
         for uid, keys in pending.items():
             account = self._accounts[uid]
+            self._unresolved_accounts.discard(uid)
             try:
-                user_server = for_account(server, uid)
+                if uid != 1 and directory_error is not None:
+                    raise directory_error
+                user_server = for_account(server, uid, account.plex_user_id, users)
                 user_section = get_movie_section(user_server, self.config)
                 states = self.store.read(scope, uid)
                 if keys is None or not movies.keys() <= states.keys():
@@ -200,6 +218,10 @@ class RefreshService:
                 results[uid] = report
                 logger.info("ACCOUNT REFRESH COMPLETE | name=%r | id=%s | recommendations=%d | add=%d | remove=%d | dry_run=%s",
                             account.name, uid, len(report.recommendations), len(report.additions), len(report.removals), report.dry_run)
+            except PlexAccountNotFound as exc:
+                self._unresolved_accounts.add(uid)
+                errors[uid] = str(exc)
+                logger.error("Account refresh skipped name=%r user_id=%s: %s; automatic retry paused until the next refresh", account.name, uid, exc)
             except Exception as exc:
                 errors[uid] = str(exc)
                 logger.exception("Account refresh failed name=%r id=%s", account.name, uid)
@@ -213,7 +235,7 @@ class RefreshService:
         except Exception as exc:
             logger.warning("Unable to list Plex users and IDs: %s", exc)
         else:
-            logger.info("PLEX USERS | count=%d", len(accounts))
+            logger.info("PLEX SERVER ACCOUNTS | count=%d", len(accounts))
             for account in accounts:
-                logger.info("  PLEX USER | name=%r | id=%s", account.name, account.id)
+                logger.info("  PLEX SERVER ACCOUNT | name=%r | user_id=%s", account.name, account.id)
         self._plex_accounts_logged = True

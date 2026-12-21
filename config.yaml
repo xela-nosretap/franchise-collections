@@ -8,7 +8,7 @@ plex:
 accounts:
   - name: Primary
     enabled: true
-    # Plex uses 1 for the server owner. Other IDs appear in the startup log.
+    # Use the ID from PLEX SERVER ACCOUNTS; the owner uses 1.
     user_id: 1
     output_collection: Continue Watching - Franchises
     dry_run: true
@@ -17,6 +17,7 @@ accounts:
   # - name: Secondary
   #   enabled: true
   #   user_id: 234567
+  #   plex_user_id: 765432  # Optional ID from PLEX ACCOUNT DIRECTORY
   #   output_collection: Continue Watching - Franchises - Secondary
   #   dry_run: true
   #   max_collection_items: 5
