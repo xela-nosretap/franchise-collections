@@ -71,7 +71,9 @@ def configure_logging(config: LoggingConfig) -> Path:
     file_handler.setFormatter(formatter)
     stream_handler = logging.StreamHandler()
     stream_handler.setFormatter(formatter)
-    root.handlers.clear()
+    for handler in root.handlers[:]:
+        root.removeHandler(handler)
+        handler.close()
     root.addHandler(file_handler)
     root.addHandler(stream_handler)
     logging.getLogger(__name__).info("Logging started file=%s", log_path.name)

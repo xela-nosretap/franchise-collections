@@ -92,6 +92,13 @@ class ViewingStore:
             rows = db.execute("SELECT movie_key, watched, viewed_at FROM viewing WHERE scope=? AND user_id=?", (scope, user_id)).fetchall()
         return {key: (bool(watched), datetime.fromisoformat(date) if date else None) for key, watched, date in rows}
 
+    def delete(self, scope: str, user_id: int, keys: set[str]) -> None:
+        if not keys:
+            return
+        with self._connect() as db:
+            db.executemany("DELETE FROM viewing WHERE scope=? AND user_id=? AND movie_key=?",
+                           ((scope, user_id, key) for key in keys))
+
     def save(self, scope: str, user_id: int, states: dict[str, tuple[bool, datetime | None]], replace: bool) -> None:
         rows = []
         for key, (watched, date) in states.items():

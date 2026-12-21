@@ -19,8 +19,11 @@ def build_app():
     return create_app(config, plex_token, webhook_secret), config
 
 
-app, _config = build_app()
+def create_application():
+    app, _ = build_app()
+    return app
 
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host=_config.webhook.host, port=_config.webhook.port, access_log=False)
+    app, config = build_app()
+    uvicorn.run(app, host=config.webhook.host, port=config.webhook.port, access_log=False)

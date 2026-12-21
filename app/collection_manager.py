@@ -9,6 +9,7 @@ from .config import AppConfig
 from .franchise_engine import Recommendation, calculate_recommendations
 
 logger = logging.getLogger(__name__)
+CUSTOM_COLLECTION_SORT = 2
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,7 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
                 logger.info("ADDED | movie=%r | rating_key=%s", _title(desired[key]), key)
         else:
             # A new empty regular collection cannot be created directly via PlexAPI.
-            library_movies = section.all()
+            library_movies = section.search(maxresults=1)
             if not library_movies:
                 logger.warning("OUTPUT NOT CREATED | collection=%r | reason=library has no movies to seed it", config.settings.output_collection)
                 return SyncReport(False, False, (), (), recommendation_rows, truncated, False)
@@ -185,7 +186,7 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
             raise SyncSafetyError("Output membership after changes does not match the desired set")
         actual_order = [_id(item) for item in ordered_output_items]
         desired_order = list(desired)
-        if getattr(output, "collectionSort", None) != 2:
+        if getattr(output, "collectionSort", None) != CUSTOM_COLLECTION_SORT:
             output.sortUpdate(sort="custom")
         if actual_order != desired_order:
             previous = None

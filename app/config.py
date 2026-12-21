@@ -104,15 +104,18 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         raise ValueError("ordering.default must be 'release_date' or 'title'")
     if int(settings_raw.get("minimum_collection_size", 2)) < 1:
         raise ValueError("minimum_collection_size must be at least 1")
+    default_limit = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 10))
     accounts = []
     ids, outputs = set(), set()
     for entry in raw.get("accounts") or []:
         if not entry.get("enabled", True):
             continue
-        user_id = int(entry["user_id"]) if entry.get("user_id") is not None else 1
-        name = str(entry["name"])
-        output = str(entry.get("output_collection") or settings_raw.get("output_collection", "Continue Watching - Franchises"))
-        limit = entry.get("max_collection_items", settings_raw.get("max_collection_items", 10))
+        if entry.get("user_id") is None:
+            raise ValueError("Every enabled account must specify user_id")
+        user_id = int(entry["user_id"])
+        name = str(entry["name"]).strip()
+        output = str(entry.get("output_collection") or settings_raw.get("output_collection", "Continue Watching - Franchises")).strip()
+        limit = entry.get("max_collection_items", default_limit)
         if not output.strip() or user_id < 1 or user_id in ids or output.strip().casefold() in outputs:
             raise ValueError("Enabled accounts need unique positive user IDs and output collection names")
         if limit is not None and int(limit) < 1:
@@ -128,10 +131,15 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         ignore_label = entry.get("ignore_collection_label")
         if ignore_label is not None and not isinstance(ignore_label, str):
             raise ValueError("Account ignore_collection_label must be a string or null")
-        accounts.append(AccountConfig(name, user_id, output, bool(entry.get("dry_run", settings_raw.get("dry_run", True))), int(limit) if limit is not None else None, bool(entry.get("publish_home", settings_raw.get("publish_home", False))), plex_user_id, sort_title or None, ignore_label or None))
+        accounts.append(AccountConfig(name, user_id, output, bool(entry.get("dry_run", settings_raw.get("dry_run", True))), int(limit) if limit is not None else None, bool(entry.get("publish_home", settings_raw.get("publish_home", False))), plex_user_id, (sort_title or "").strip() or None, (ignore_label or "").strip() or None))
     if not accounts:
         raise ValueError("At least one enabled account is required")
-    default_limit = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 10))
+    level = str(logging_raw.get("level", "INFO")).upper()
+    if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+        raise ValueError("logging.level must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
+    retention = int(logging_raw.get("retention_days", 30))
+    if retention < 1:
+        raise ValueError("logging.retention_days must be at least 1")
     legacy_token_env = next((entry.get("token_env") for entry in raw.get("accounts", []) if entry.get("enabled", True)), None)
     cache_raw = raw.get("cache", {})
     ttl = int(cache_raw.get("collection_ttl_minutes", 60))
@@ -163,9 +171,9 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         ),
         ordering=OrderingConfig(default=ordering_default, custom=ordering_raw.get("custom", {}) or {}),
         logging=LoggingConfig(
-            level=str(logging_raw.get("level", "INFO")).upper(),
+            level=level,
             directory=str(logging_raw.get("directory", "/app/logs")),
-            retention_days=int(logging_raw.get("retention_days", 30)),
+            retention_days=retention,
         ),
         cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval,
                           bool(cache_raw.get("recover_readonly_database", False))),

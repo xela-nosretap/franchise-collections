@@ -9,8 +9,8 @@ from typing import Any
 
 from plexapi.exceptions import NotFound
 
-from .collection_manager import IncompleteCollectionError, synchronize
-from .collection_scanner import scan_collections
+from .collection_manager import IncompleteCollectionError, SyncSafetyError, synchronize
+from .collection_scanner import ScanError, scan_collections
 from .config import AccountConfig, AppConfig
 from .plex_client import PlexAccountNotFound, account_directory, connect, for_account, get_movie_section
 from .watch_history import watched_by_configured_account
@@ -36,7 +36,7 @@ def _fill_missing_dates(server, uid: int, states: dict[str, tuple[bool, datetime
     try:
         # History is ordered newest first. A manually marked movie may have
         # no history entry, in which case its timestamp remains unknown.
-        if targeted:
+        if targeted or len(missing) <= 10:
             entries = (entry for key in tuple(missing) for entry in server.history(accountID=uid, ratingKey=key, maxresults=1))
         else:
             entries = server.history(accountID=uid)
@@ -74,6 +74,8 @@ class RefreshService:
         self._plex_accounts_logged = False
         self._directory_logged = False
         self._paused_accounts: set[int] = set()
+        self._retries: dict[int, tuple[int, float]] = {}
+        self._retry_handle: asyncio.TimerHandle | None = None
         self._unavailable_movies: dict[int, set[str]] = {}
         self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
@@ -87,6 +89,10 @@ class RefreshService:
             self._timer = asyncio.create_task(self._periodic(), name="plex-reconciliation-timer")
 
     async def stop(self) -> None:
+        if self._retry_handle:
+            self._retry_handle.cancel()
+            self._retry_handle = None
+        self._retries.clear()
         for task in (self._timer, self._worker):
             if task is not None:
                 task.cancel()
@@ -124,6 +130,32 @@ class RefreshService:
             await asyncio.sleep(self.config.cache.reconcile_interval_minutes * 60)
             self.enqueue("scheduled reconciliation", force=True)
 
+    def _schedule_retries(self, failed: set[int], completed: set[int]) -> None:
+        loop = asyncio.get_running_loop()
+        for uid in completed | self._paused_accounts:
+            self._retries.pop(uid, None)
+        for uid in failed - self._paused_accounts:
+            attempt = self._retries.get(uid, (0, 0))[0] + 1
+            self._retries[uid] = (attempt, loop.time() + min(900, 30 * 2 ** min(attempt - 1, 5)))
+        if self._retry_handle:
+            self._retry_handle.cancel()
+            self._retry_handle = None
+        finite = [due for _, due in self._retries.values() if due != float("inf")]
+        if finite:
+            self._retry_handle = loop.call_at(min(finite), self._retry_due)
+
+    def _retry_due(self) -> None:
+        self._retry_handle = None
+        now = asyncio.get_running_loop().time()
+        for uid, (_, due) in list(self._retries.items()):
+            if due <= now:
+                # Keep the attempt count until the next refresh succeeds.
+                self._retries[uid] = (self._retries[uid][0], float("inf"))
+                self.enqueue("retry", uid)
+        finite = [due for _, due in self._retries.values() if due != float("inf")]
+        if finite:
+            self._retry_handle = asyncio.get_running_loop().call_at(min(finite), self._retry_due)
+
     async def _run(self) -> None:
         while True:
             await self._wake.wait()
@@ -136,6 +168,11 @@ class RefreshService:
                 results, errors = await asyncio.to_thread(self._refresh_batch, pending, force)
                 self.last_result = results
                 self.last_error = "; ".join(f"{uid}: {error}" for uid, error in errors.items()) or None
+            except (ScanError, SyncSafetyError) as exc:
+                logger.error("Refresh paused: %s", exc)
+                self._paused_accounts.update(pending)
+                results, errors = {}, {uid: str(exc) for uid in pending}
+                self.last_error = str(exc)
             except Exception as exc:
                 logger.exception("Refresh batch failed")
                 self.last_error = str(exc)
@@ -144,9 +181,7 @@ class RefreshService:
                 self.is_refreshing = False
             # Retry failed accounts with a full reconciliation. Events received
             # while the worker was running remain in the pending dictionary.
-            for uid in errors:
-                if uid not in self._paused_accounts:
-                    asyncio.get_running_loop().call_later(30, self.enqueue, "retry", uid)
+            self._schedule_retries(set(errors), set(results))
 
     def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
         self._paused_accounts.difference_update(pending)
@@ -232,19 +267,24 @@ class RefreshService:
                     self.store.save(scope, uid, states, replace=True)
                 else:
                     updates = {}
+                    removed = set()
                     for key in (keys & movies.keys()) - unavailable:
                         try:
                             movie = user_server.fetchItem(f"/library/metadata/{key}")
                         except NotFound:
                             unavailable.add(key)
                             states.pop(key, None)
+                            removed.add(key)
                             self._unavailable_movies[uid] = unavailable
                             logger.warning("UNAVAILABLE MOVIE | account=%r | title=%r | rating_key=%s",
                                            account.name, getattr(movies[key], "title", key), key)
                             continue
+                        if str(getattr(movie, "ratingKey", "")) != key:
+                            raise ValueError(f"Unexpected movie returned for rating key {key}")
                         updates[key] = _state(movie)
                     _fill_missing_dates(server, uid, updates, targeted=True)
                     self.store.save(scope, uid, updates, replace=False)
+                    self.store.delete(scope, uid, removed)
                     states.update(updates)
                 scanned = []
                 protected = set()
@@ -268,7 +308,7 @@ class RefreshService:
                 results[uid] = report
                 logger.info("ACCOUNT REFRESH COMPLETE | name=%r | id=%s | recommendations=%d | add=%d | remove=%d | dry_run=%s",
                             account.name, uid, len(report.recommendations), len(report.additions), len(report.removals), report.dry_run)
-            except (PlexAccountNotFound, IncompleteCollectionError) as exc:
+            except (PlexAccountNotFound, SyncSafetyError) as exc:
                 self._paused_accounts.add(uid)
                 errors[uid] = str(exc)
                 logger.error("Account refresh skipped name=%r user_id=%s: %s; automatic retry paused until the next refresh", account.name, uid, exc)

@@ -15,4 +15,4 @@ RUN mkdir -p /app/logs /app/data && chown -R appuser:appuser /app
 
 USER appuser
 EXPOSE 9123
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9123", "--no-access-log"]
+CMD ["uvicorn", "app.main:create_application", "--factory", "--host", "0.0.0.0", "--port", "9123", "--no-access-log"]
