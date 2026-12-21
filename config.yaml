@@ -31,6 +31,8 @@ accounts:
 
 cache:
   database: /app/data/franchise-manager.db
+  # Opt in to replacing a read-only database with a writable SQLite snapshot.
+  recover_readonly_database: false
   collection_ttl_minutes: 60
   reconcile_interval_minutes: 1440
 

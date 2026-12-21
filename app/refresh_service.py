@@ -60,7 +60,7 @@ class RefreshService:
     def __init__(self, config: AppConfig, token: str):
         self.config = config
         self.token = token
-        self.store = ViewingStore(config.cache.database)
+        self.store = ViewingStore(config.cache.database, config.cache.recover_readonly_database)
         self._accounts = {account.user_id: account for account in config.accounts}
         # None means a full reconciliation, a set means refresh those movies.
         self._pending: dict[int, set[str] | None] = {}

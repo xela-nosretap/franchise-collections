@@ -1,17 +1,77 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import contextmanager
+import logging
+import os
+import shutil
+import tempfile
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+
+def _sidecars(path: Path) -> list[Path]:
+    return [Path(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal")
+            if Path(str(path) + suffix).exists()]
+
+
+def _recover_readonly_database(path: Path) -> None:
+    """Replace a read-only file with a writable SQLite snapshot, retaining a backup."""
+    if _sidecars(path):
+        raise RuntimeError("Database has SQLite sidecar files; stop other database users before recovery")
+    before = path.stat()
+    fd, backup_name = tempfile.mkstemp(prefix=path.name + ".readonly-backup-", suffix=".db", dir=path.parent)
+    os.close(fd)
+    backup = Path(backup_name)
+    replacement = None
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(backup)) as destination:
+                source.backup(destination)
+        fd, replacement_name = tempfile.mkstemp(prefix=path.name + ".replacement-", dir=path.parent)
+        os.close(fd)
+        replacement = Path(replacement_name)
+        shutil.copyfile(backup, replacement)
+        after = path.stat()
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns) or _sidecars(path):
+            raise RuntimeError("Database changed during recovery; original left in place")
+        os.replace(replacement, path)
+        logger.warning("Recovered writable database=%s | backup=%s", path, backup)
+    finally:
+        if replacement is not None:
+            replacement.unlink(missing_ok=True)
+
+
+def _check_database_writable(path: Path, recover: bool) -> None:
+    if not path.exists():
+        return
+    try:
+        with closing(sqlite3.connect(path, timeout=30)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            db.execute(f"PRAGMA user_version = {version}")
+            db.rollback()
+    except sqlite3.OperationalError as exc:
+        if getattr(exc, "sqlite_errorcode", 0) & 0xff != sqlite3.SQLITE_READONLY:
+            raise
+        if not recover:
+            raise RuntimeError(
+                f"Database {path} is read-only. Ensure the app can write the database and its directory, "
+                "or enable cache.recover_readonly_database for a backed-up replacement."
+            ) from exc
+        _recover_readonly_database(path)
+        _check_database_writable(path, False)
 
 
 class ViewingStore:
     """Persist account viewing state for movies in the shared collection cache."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, recover_readonly_database: bool = False):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        _check_database_writable(self.path, recover_readonly_database)
         with self._connect() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS viewing (
                 scope TEXT NOT NULL, user_id INTEGER NOT NULL, movie_key TEXT NOT NULL,

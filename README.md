@@ -86,6 +86,14 @@ Port 9123 is exposed on the Docker host. `./logs` is persistent. Each applicatio
 
 The first log entry on a new UTC day opens a new numbered file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates. Cleanup also removes the legacy `plex-franchise-manager.log` when its modification date has expired.
 
+For an existing SQLite file that the container can read but cannot write, set
+`cache.recover_readonly_database: true` to opt into a startup recovery. The app
+creates a SQLite backup beside the database and replaces the original with a
+writable snapshot. This requires a writable parent directory and a single app
+instance using the database. Recovery stops if SQLite sidecar files are present
+or the database changes during the snapshot. Keep the backup until you have
+confirmed the app works. The default is `false`.
+
 The shared collection structure is cached in memory. When a refresh occurs after the TTL, the app reads the structure again. If it changed, all accounts are reconciled. SQLite stores watched status and the last viewed time for each account and movie. A movie scrobble refreshes that movie's state for the affected account. Startup, manual refreshes and scheduled reconciliation read the account's library view to catch missed events and manual watch changes.
 
 If a source movie is absent from an account's library listing, the app checks it individually. Movies still unavailable are logged under `UNAVAILABLE MOVIE` with their titles and rating keys. Franchises containing them are skipped and logged. Synchronization pauses if it would remove an existing output item from a skipped franchise. Full reconciliation checks availability again.

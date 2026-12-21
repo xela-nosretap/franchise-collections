@@ -66,6 +66,7 @@ class CacheConfig:
     database: str = "/app/data/franchise-manager.db"
     collection_ttl_minutes: int = 60
     reconcile_interval_minutes: int = 1440
+    recover_readonly_database: bool = False
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,8 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
             directory=str(logging_raw.get("directory", "/app/logs")),
             retention_days=int(logging_raw.get("retention_days", 30)),
         ),
-        cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval),
+        cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval,
+                          bool(cache_raw.get("recover_readonly_database", False))),
         excluded_outputs=tuple(str(entry["output_collection"]).strip().casefold()
                                for entry in raw.get("accounts", []) if entry.get("output_collection")),
     )
