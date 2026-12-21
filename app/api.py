@@ -23,6 +23,7 @@ def _secret_matches(candidate: str | None, secret: str | None) -> bool:
 
 def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> FastAPI:
     service = RefreshService(config, token)
+    configured_user_ids = {account.user_id for account in config.accounts}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -69,7 +70,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
             user_id = int(account_id)
         except (TypeError, ValueError):
             user_id = None
-        if user_id not in {account.user_id for account in config.accounts}:
+        if user_id not in configured_user_ids:
             logger.info("%s | Ignored webhook event=%s reason=account mismatch account_id=%s", account_label, event, account_id)
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
         if service.server_uuid and server_uuid != service.server_uuid:
@@ -113,7 +114,9 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         supplied = request.headers.get("x-refresh-token")
         authorization = request.headers.get("authorization", "")
         if authorization.lower().startswith("bearer "):
-            supplied = authorization[7:].strip()
+            bearer = authorization[7:].strip()
+            if bearer:
+                supplied = bearer
         if not _secret_matches(supplied, webhook_secret):
             raise HTTPException(status_code=401, detail="Valid X-Refresh-Token or Bearer token required")
         accepted = service.enqueue("manual", force=True)
@@ -121,11 +124,24 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
 
     @app.get("/health")
     async def health():
+        healthy = service.plex_connected and not service.last_error
+        summary = None
+        if service.last_result is not None:
+            summary = {
+                str(uid): {
+                    "recommendations": len(report.recommendations),
+                    "add": len(report.additions),
+                    "remove": len(report.removals),
+                    "dry_run": report.dry_run,
+                }
+                for uid, report in service.last_result.items()
+            }
         return {
-            "status": "ok",
+            "status": "ok" if healthy else "degraded",
             "plex_connected": service.plex_connected,
             "refresh_in_progress": service.is_refreshing,
             "last_error": service.last_error,
+            "last_refresh_summary": summary,
         }
 
     return app

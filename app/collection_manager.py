@@ -39,6 +39,22 @@ def _title(item: Any) -> str:
     return str(getattr(item, "title", _id(item)))
 
 
+def _strip_leading_article(title: str) -> str:
+    lowered = title.casefold()
+    for prefix in ("the ", "an ", "a "):
+        if lowered.startswith(prefix):
+            return title[len(prefix):]
+    return title
+
+
+def _sort_title_matches(current: str | None, desired: str, explicit: bool) -> bool:
+    if current == desired:
+        return True
+    if not explicit and current is not None:
+        return current == _strip_leading_article(desired)
+    return False
+
+
 def _timestamp(recommendation: Recommendation) -> str | None:
     value = recommendation.last_watched_at
     return value.isoformat(timespec="seconds") if value is not None else None
@@ -69,9 +85,10 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     output = outputs[0] if outputs else None
     if output is not None and bool(getattr(output, "smart", False)):
         raise SyncSafetyError("The output collection is smart; refusing membership edits")
+    explicit_sort_title = bool(config.settings.sort_title)
     sort_title = config.settings.sort_title or (str(output.title) if output is not None else config.settings.output_collection)
     current_sort_title = getattr(output, "titleSort", None) if output is not None else None
-    if current_sort_title != sort_title:
+    if not _sort_title_matches(current_sort_title, sort_title, explicit_sort_title):
         action = "WOULD UPDATE SORT TITLE" if config.settings.dry_run else "SORT TITLE PLAN"
         logger.info("%s | collection=%r | current=%r | desired=%r", action, config.settings.output_collection, current_sort_title, sort_title)
 
@@ -175,7 +192,7 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
             for key in remove_ids:
                 logger.info("REMOVED | movie=%r | rating_key=%s", _title(current[key]), key)
 
-    if getattr(output, "titleSort", None) != sort_title:
+    if not _sort_title_matches(getattr(output, "titleSort", None), sort_title, explicit_sort_title):
         output.editSortTitle(sort_title)
         logger.info("SORT TITLE UPDATED | collection=%r | sort_title=%r", config.settings.output_collection, sort_title)
 

@@ -9,9 +9,9 @@ from typing import Any
 
 from plexapi.exceptions import NotFound
 
-from .collection_manager import IncompleteCollectionError, SyncSafetyError, synchronize
+from .collection_manager import SyncSafetyError, synchronize
 from .collection_scanner import ScanError, scan_collections
-from .config import AccountConfig, AppConfig
+from .config import AppConfig
 from .plex_client import PlexAccountNotFound, account_directory, connect, for_account, get_movie_section
 from .watch_history import watched_by_configured_account
 from .viewing_store import ViewingStore
@@ -29,8 +29,22 @@ def _state(movie: Any) -> tuple[bool, datetime | None]:
     return watched, date
 
 
-def _fill_missing_dates(server, uid: int, states: dict[str, tuple[bool, datetime | None]], targeted: bool = False) -> None:
-    missing = {key for key, (watched, date) in states.items() if watched and date is None}
+def _fill_missing_dates(
+    server,
+    uid: int,
+    states: dict[str, tuple[bool, datetime | None]],
+    targeted: bool = False,
+    known_missing: set[str] | None = None,
+) -> None:
+    if known_missing is not None:
+        # Stop remembering keys that are no longer watched or already have a date.
+        for key, (watched, date) in states.items():
+            if not watched or date is not None:
+                known_missing.discard(key)
+    missing = {
+        key for key, (watched, date) in states.items()
+        if watched and date is None and (known_missing is None or key not in known_missing)
+    }
     if not missing:
         return
     try:
@@ -50,6 +64,8 @@ def _fill_missing_dates(server, uid: int, states: dict[str, tuple[bool, datetime
                 missing.remove(key)
                 if not missing:
                     break
+        if known_missing is not None and missing:
+            known_missing.update(missing)
     except Exception as exc:
         logger.warning("Unable to read viewing history for account %s: %s", uid, exc)
 
@@ -77,6 +93,7 @@ class RefreshService:
         self._retries: dict[int, tuple[int, float]] = {}
         self._retry_handle: asyncio.TimerHandle | None = None
         self._unavailable_movies: dict[int, set[str]] = {}
+        self._missing_history: dict[int, set[str]] = {}
         self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
         self.plex_connected = False
@@ -164,6 +181,8 @@ class RefreshService:
             self._pending, self._force = {}, False
             self._wake.clear()
             self.is_refreshing = True
+            results: dict[int, Any] = {}
+            errors: dict[int, str] = {}
             try:
                 results, errors = await asyncio.to_thread(self._refresh_batch, pending, force)
                 self.last_result = results
@@ -176,7 +195,7 @@ class RefreshService:
             except Exception as exc:
                 logger.exception("Refresh batch failed")
                 self.last_error = str(exc)
-                errors = {uid: str(exc) for uid in pending}
+                results, errors = {}, {uid: str(exc) for uid in pending}
             finally:
                 self.is_refreshing = False
             # Retry failed accounts with a full reconciliation. Events received
@@ -222,7 +241,6 @@ class RefreshService:
                 directory_error = exc
         for uid, keys in pending.items():
             account = self._accounts[uid]
-            self._paused_accounts.discard(uid)
             try:
                 if uid != 1 and directory_error is not None:
                     raise directory_error
@@ -232,8 +250,8 @@ class RefreshService:
                 account_topology = []
                 for name, members, watched, mode, custom, labels in topology:
                     if ignored_label and ignored_label in labels:
-                        logger.info("ACCOUNT FRANCHISE SKIPPED | account=%r | franchise=%r | reason=account exclusion label | label=%r",
-                                    account.name, name, account.ignore_collection_label)
+                        logger.debug("ACCOUNT FRANCHISE SKIPPED | account=%r | franchise=%r | reason=account exclusion label | label=%r",
+                                     account.name, name, account.ignore_collection_label)
                         continue
                     account_topology.append((name, members, watched, mode, custom))
                 movies = {str(movie.ratingKey): movie for _, members, _, _, _ in account_topology for movie in members}
@@ -263,11 +281,15 @@ class RefreshService:
                         for key in sorted(unavailable):
                             logger.warning("  UNAVAILABLE MOVIE | title=%r | rating_key=%s",
                                            getattr(movies[key], "title", key), key)
-                    _fill_missing_dates(server, uid, states)
+                    if force:
+                        self._missing_history.pop(uid, None)
+                    known_missing = self._missing_history.setdefault(uid, set())
+                    _fill_missing_dates(server, uid, states, known_missing=known_missing)
                     self.store.save(scope, uid, states, replace=True)
                 else:
                     updates = {}
                     removed = set()
+                    known_missing = self._missing_history.setdefault(uid, set())
                     for key in (keys & movies.keys()) - unavailable:
                         try:
                             movie = user_server.fetchItem(f"/library/metadata/{key}")
@@ -275,6 +297,7 @@ class RefreshService:
                             unavailable.add(key)
                             states.pop(key, None)
                             removed.add(key)
+                            known_missing.discard(key)
                             self._unavailable_movies[uid] = unavailable
                             logger.warning("UNAVAILABLE MOVIE | account=%r | title=%r | rating_key=%s",
                                            account.name, getattr(movies[key], "title", key), key)
@@ -282,7 +305,8 @@ class RefreshService:
                         if str(getattr(movie, "ratingKey", "")) != key:
                             raise ValueError(f"Unexpected movie returned for rating key {key}")
                         updates[key] = _state(movie)
-                    _fill_missing_dates(server, uid, updates, targeted=True)
+                        known_missing.discard(key)
+                    _fill_missing_dates(server, uid, updates, targeted=True, known_missing=known_missing)
                     self.store.save(scope, uid, updates, replace=False)
                     self.store.delete(scope, uid, removed)
                     states.update(updates)

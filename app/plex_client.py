@@ -28,7 +28,7 @@ def for_account(server: PlexServer, user_id: int, plex_user_id: int | None = Non
     if user is None:
         raise PlexAccountNotFound(
             f"Plex account ID {lookup_id} is absent from PLEX ACCOUNT DIRECTORY; "
-            "check plex_user_id against the directory and restart after correcting config"
+            "verify user_id (or optional plex_user_id) against the directory and restart after correcting config"
         )
     # Passing the resolved user also supports managed users without an email.
     user_server = server.switchUser(user)

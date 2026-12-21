@@ -4,6 +4,7 @@ import sqlite3
 import logging
 import os
 import shutil
+import stat
 import tempfile
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -37,6 +38,7 @@ def _recover_readonly_database(path: Path) -> None:
         after = path.stat()
         if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns) or _sidecars(path):
             raise RuntimeError("Database changed during recovery; original left in place")
+        os.chmod(replacement, stat.S_IMODE(before.st_mode) | stat.S_IWUSR)
         os.replace(replacement, path)
         logger.warning("Recovered writable database=%s | backup=%s", path, backup)
     finally:

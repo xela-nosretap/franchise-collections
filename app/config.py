@@ -105,15 +105,23 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
     if int(settings_raw.get("minimum_collection_size", 2)) < 1:
         raise ValueError("minimum_collection_size must be at least 1")
     default_limit = settings_raw.get("max_collection_items", settings_raw.get("max_changes", 10))
+    plex_url = str(plex_raw.get("url") or "").strip().rstrip("/")
+    if not plex_url.startswith(("http://", "https://")):
+        raise ValueError("plex.url must be an http:// or https:// URL")
+    accounts_raw = raw.get("accounts")
+    if accounts_raw is not None and not isinstance(accounts_raw, list):
+        raise ValueError("accounts must be a list")
     accounts = []
     ids, outputs = set(), set()
-    for entry in raw.get("accounts") or []:
+    for entry in accounts_raw or []:
         if not entry.get("enabled", True):
             continue
         if entry.get("user_id") is None:
             raise ValueError("Every enabled account must specify user_id")
         user_id = int(entry["user_id"])
-        name = str(entry["name"]).strip()
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            raise ValueError("Every enabled account must specify a non-empty name")
         output = str(entry.get("output_collection") or settings_raw.get("output_collection", "Continue Watching - Franchises")).strip()
         limit = entry.get("max_collection_items", default_limit)
         if not output.strip() or user_id < 1 or user_id in ids or output.strip().casefold() in outputs:
@@ -149,7 +157,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
 
     return AppConfig(
         plex=PlexConfig(
-            url=str(plex_raw["url"]).rstrip("/"),
+            url=plex_url,
             token_env=str(plex_raw.get("token_env") or legacy_token_env or "PLEX_TOKEN"),
             library=str(plex_raw.get("library", "Movies")),
             library_id=int(plex_raw["library_id"]) if plex_raw.get("library_id") is not None else None,
@@ -178,7 +186,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         cache=CacheConfig(str(cache_raw.get("database", "/app/data/franchise-manager.db")), ttl, interval,
                           bool(cache_raw.get("recover_readonly_database", False))),
         excluded_outputs=tuple(str(entry["output_collection"]).strip().casefold()
-                               for entry in raw.get("accounts", []) if entry.get("output_collection")),
+                               for entry in accounts_raw or [] if entry.get("output_collection")),
     )
 
 
