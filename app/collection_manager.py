@@ -71,7 +71,8 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
     sort_title = config.settings.sort_title or (str(output.title) if output is not None else config.settings.output_collection)
     current_sort_title = getattr(output, "titleSort", None) if output is not None else None
     if current_sort_title != sort_title:
-        logger.info("SORT TITLE PLAN | collection=%r | current=%r | desired=%r", config.settings.output_collection, current_sort_title, sort_title)
+        action = "WOULD UPDATE SORT TITLE" if config.settings.dry_run else "SORT TITLE PLAN"
+        logger.info("%s | collection=%r | current=%r | desired=%r", action, config.settings.output_collection, current_sort_title, sort_title)
 
     current_items = output.items() if output else []
     current = {_id(item): item for item in current_items}
