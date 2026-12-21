@@ -114,16 +114,15 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
         )
 
     logger.info(
-        "FINAL COLLECTION ORDER | count=%d | limit=%s | first item appears first",
+        "SELECTED MOVIES | count=%d | limit=%s",
         len(desired),
         maximum if maximum is not None else "unlimited",
     )
-    for index, recommendation in enumerate(selected, start=1):
+    for recommendation in selected:
         item_id = _id(recommendation.movie)
         action = "KEEP" if item_id in current else "ADD"
         logger.info(
-            "  %03d %s | franchise=%r | movie=%r | last_watched=%s",
-            index,
+            "  %s | franchise=%r | movie=%r | last_watched=%s",
             action,
             recommendation.collection,
             _title(recommendation.movie),
@@ -137,7 +136,7 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
         for key in remove_ids:
             logger.info("  WOULD REMOVE | movie=%r | rating_key=%s", _title(current[key]), key)
     if truncated:
-        logger.info("OUTPUT LIMIT | omitted=%d qualifying recommendations | priority=most-recent-franchise-first", truncated)
+        logger.info("OUTPUT LIMIT | omitted=%d qualifying recommendations", truncated)
     if duplicate_recommendations:
         logger.info("DUPLICATE MOVIES | collapsed=%d recommendations for movies already in the output list", duplicate_recommendations)
 
@@ -193,7 +192,6 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
             for key in desired_order:
                 output.moveItem(output_by_id[key], after=previous)
                 previous = output_by_id[key]
-            logger.info("REORDERED OUTPUT | items=%d | order=most-recently-watched-franchise-first", len(desired_order))
 
     if config.settings.publish_home:
         visible = [c for c in publish_section.collections() if str(c.title).strip().casefold() == config.settings.output_collection.strip().casefold()] if publish_section is not None else [output]

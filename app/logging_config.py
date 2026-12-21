@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import LoggingConfig
 
 LOG_NAME = "franchise-manager"
-LOG_PATTERN = re.compile(r"^franchise-manager (\d{4}-\d{2}-\d{2})(?: \d+)?\.log$")
+LOG_PATTERN = re.compile(r"^franchise-manager (\d{4}-\d{2}-\d{2})\.log$")
 
 
 def _daily_log_path(directory: Path, today: str) -> Path:
@@ -21,13 +21,12 @@ def _remove_expired_logs(directory: Path, retention_days: int, today: datetime) 
     cutoff = today.date() - timedelta(days=max(1, retention_days) - 1)
     for path in directory.iterdir():
         match = LOG_PATTERN.match(path.name)
-        if not match and path.name != "plex-franchise-manager.log":
+        if not match:
             continue
         try:
             if not path.is_file():
                 continue
-            file_date = (datetime.strptime(match.group(1), "%Y-%m-%d").date() if match
-                         else datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date())
+            file_date = datetime.strptime(match.group(1), "%Y-%m-%d").date()
             if file_date < cutoff:
                 path.unlink(missing_ok=True)
         except (OSError, ValueError) as exc:

@@ -2,6 +2,7 @@ services:
   franchise-collection:
     image: ghcr.io/xela-nosretap/franchise-collections:latest
     container_name: franchise-collections
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     env_file:
       - .env

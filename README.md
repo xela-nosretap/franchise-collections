@@ -36,25 +36,9 @@ The configured `minimum_collection_size` is an eligibility threshold. It default
 
 The global `settings.ignore_collection_label` applies to every account. An account may also set `ignore_collection_label` to exclude additional source collections for that account only. For example, set `ignore_collection_label: ignoreForAlex` on Alex's account and apply the `ignoreForAlex` label to collections in Plex. Both labels use trimmed, case-insensitive matching. Omitting the account label leaves only the global exclusion in effect.
 
-Each account's output is ordered by its most recent Plex `lastViewedAt` among the watched films in each franchise. Franchises without a watch timestamp sort last, with alphabetical ties. The account's `max_collection_items` caps its output. Set it to `null` for no item cap.
+The account's `max_collection_items` caps its output. Set it to `null` for no item cap.
 
-Each sync log shows a `QUALIFYING MOVIES` section with every eligible franchise recommendation, followed by `FINAL COLLECTION ORDER` with the capped, unique output list from first to last. Rows are marked `ADD` or `KEEP`; a separate `MEMBERSHIP CHANGES` section lists removals and additions.
-
-## Ordering
-
-The default order can be `release_date` or `title`. A collection-specific custom list overrides it:
-
-```yaml
-ordering:
-  default: release_date
-  custom:
-    Halloween:
-      - id:123456
-      - 234567
-      - "Halloween II"
-```
-
-Custom entries accept Plex rating keys as numbers or `id:<ratingKey>` strings, or exact titles. The custom list must identify every collection member once; missing, duplicate, and ambiguous entries abort the refresh instead of guessing.
+Each sync log shows `QUALIFYING MOVIES` and `SELECTED MOVIES`. Selected rows are marked `ADD` or `KEEP`. A separate `MEMBERSHIP CHANGES` section lists removals and additions.
 
 ## Webhooks and manual refresh
 
@@ -66,11 +50,11 @@ curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
 
 Both endpoints require the secret. Keep this service on a trusted network or behind a reverse proxy with suitable access controls. Do not publish the webhook URL or secret. Plex webhooks require Plex Pass for the server owner/admin, are configured per Plex account, and may not cover manual watch-state edits.
 
-The receiver queues the affected account and movie. One worker combines bursts by account and processes updates in order. Events arriving during a refresh remain pending. Startup and manual refreshes reconcile all enabled accounts. Failed accounts are queued again after a delay. `/health` reports connectivity and the latest refresh error.
+The receiver queues the affected account and movie. One worker combines bursts by account and processes updates serially. Events arriving during a refresh remain pending. Startup and manual refreshes reconcile all enabled accounts. Failed accounts are queued again after a delay. `/health` reports connectivity and the latest refresh error.
 
 ## Safety and collection visibility
 
-Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state and ordering, selects at most `max_collection_items` recommendations, and computes the membership diff. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist; PlexAPI requires a seed movie for creating a regular collection, so the app removes that seed immediately when it needs to create an empty collection.
+Writes are disabled by default. Before a write, the app finishes the source scan, validates watched state, selects at most `max_collection_items` recommendations, and computes the membership diff. It only adds/removes movies through the named output collection. Scan failures leave the existing collection unchanged. The output collection is never deleted. A write run creates it if missing, including when no recommendations exist; PlexAPI requires a seed movie for creating a regular collection, so the app removes that seed immediately when it needs to create an empty collection.
 
 The app can request Home promotion for an account's output row by setting `publish_home: true` when its `dry_run` is false. PlexAPI exposes Home and shared Home visibility, and individual user visibility may depend on the server's permissions and behavior. Verify the result in the intended Plex client and account after the first write.
 
@@ -82,9 +66,13 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
+Set `PUID` and `PGID` in the Compose project’s `.env` to the numeric user and
+group IDs that own the mounted files. Compose uses these values for the
+container’s `user` setting. The example values are `10001` for both.
+
 Port 9123 is exposed on the Docker host. `./logs` is persistent. The app writes one log file per UTC date, for example `franchise-manager 2026-12-16.log`. Restarts append to the same day's file. The `franchise-data` Docker volume stores the SQLite database across container replacements.
 
-The first log entry on a new UTC day opens that day's file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates. Cleanup also removes expired numbered logs and the legacy `plex-franchise-manager.log` when its modification date has expired. Existing numbered logs are left in place until they expire.
+The first log entry on a new UTC day opens that day's file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates.
 
 For an existing SQLite file that the container can read but cannot write, set
 `cache.recover_readonly_database: true` to opt into a startup recovery. The app

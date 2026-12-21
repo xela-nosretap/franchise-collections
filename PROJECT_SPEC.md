@@ -167,7 +167,7 @@ sort last, with deterministic franchise-title tie-breaking.
 Keep logs in persistent storage and retain files for 30 days. Create one
 file per UTC day (for example, `franchise-manager 2026-12-16.log`) and append
 to it across application restarts. Remove expired files at startup and
-on daily rollover. Recognize older numbered log files for retention.
+on daily rollover.
 
 ## 3. Event-driven operation
 
@@ -323,10 +323,6 @@ webhook:
 settings:
   ignore_collection_label: ignoreFranchises
   minimum_collection_size: 2
-
-ordering:
-  default: release_date
-  custom: {}
 
 logging:
   level: INFO

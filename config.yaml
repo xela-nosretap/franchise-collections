@@ -47,12 +47,6 @@ settings:
   # Collections below this size are skipped. Set to 1 to include single-movie collections.
   minimum_collection_size: 2
 
-ordering:
-  default: release_date
-  # Values can be Plex rating keys (numbers or "id:123") or exact movie titles.
-  # Every member must be present exactly once when custom order is used.
-  custom: {}
-
 logging:
   level: INFO
   directory: /app/logs
