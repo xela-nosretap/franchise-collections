@@ -9,16 +9,11 @@ from pathlib import Path
 from .config import LoggingConfig
 
 LOG_NAME = "franchise-manager"
-LOG_PATTERN = re.compile(r"^franchise-manager (\d{4}-\d{2}-\d{2}) (\d+)\.log$")
+LOG_PATTERN = re.compile(r"^franchise-manager (\d{4}-\d{2}-\d{2})(?: \d+)?\.log$")
 
 
-def _next_log_path(directory: Path, today: str) -> Path:
-    sequence = 0
-    for path in directory.iterdir():
-        match = LOG_PATTERN.match(path.name)
-        if match and match.group(1) == today:
-            sequence = max(sequence, int(match.group(2)))
-    return directory / f"{LOG_NAME} {today} {sequence + 1}.log"
+def _daily_log_path(directory: Path, today: str) -> Path:
+    return directory / f"{LOG_NAME} {today}.log"
 
 
 def _remove_expired_logs(directory: Path, retention_days: int, today: datetime) -> None:
@@ -40,14 +35,14 @@ def _remove_expired_logs(directory: Path, retention_days: int, today: datetime) 
             continue
 
 
-class DailyRunFileHandler(logging.handlers.BaseRotatingHandler):
-    """Create a new run log at UTC midnight and clean up expired logs."""
+class DailyFileHandler(logging.handlers.BaseRotatingHandler):
+    """Append to one log per UTC date and clean up expired logs."""
 
     def __init__(self, directory: Path, retention_days: int, now: datetime):
         self.directory = directory
         self.retention_days = retention_days
         self.log_date = now.date()
-        path = _next_log_path(directory, now.strftime("%Y-%m-%d"))
+        path = _daily_log_path(directory, now.strftime("%Y-%m-%d"))
         super().__init__(path, mode="a", encoding="utf-8")
 
     def shouldRollover(self, record: logging.LogRecord) -> bool:
@@ -58,7 +53,7 @@ class DailyRunFileHandler(logging.handlers.BaseRotatingHandler):
         if self.stream:
             self.stream.close()
             self.stream = None
-        self.baseFilename = str(_next_log_path(self.directory, now.strftime("%Y-%m-%d")).resolve())
+        self.baseFilename = str(_daily_log_path(self.directory, now.strftime("%Y-%m-%d")).resolve())
         self.stream = self._open()
         self.log_date = now.date()
         _remove_expired_logs(self.directory, self.retention_days, now)
@@ -72,7 +67,7 @@ def configure_logging(config: LoggingConfig) -> Path:
     root = logging.getLogger()
     root.setLevel(getattr(logging, config.level, logging.INFO))
     formatter = logging.Formatter("%(asctime)s | %(levelname)-7s | %(name)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-    file_handler = DailyRunFileHandler(directory, config.retention_days, now)
+    file_handler = DailyFileHandler(directory, config.retention_days, now)
     log_path = Path(file_handler.baseFilename)
     file_handler.setFormatter(formatter)
     stream_handler = logging.StreamHandler()

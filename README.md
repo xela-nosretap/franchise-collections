@@ -7,7 +7,7 @@ Maintains a Plex movie collection for each configured user, containing the next 
 1. Copy `.env.example` to `.env` and set `PLEX_TOKEN` to the server owner's Plex token. Set `WEBHOOK_SECRET` to a long random value.
 2. Edit `config.yaml` with your Plex server URL and Movies library. The app uses the owner connection to switch to each configured account for viewing data.
 3. Start with each account's `dry_run: true`. The startup log lists server account IDs under `PLEX SERVER ACCOUNTS`. When a secondary account is configured, `PLEX ACCOUNT DIRECTORY` also lists the IDs available through the owner's Plex account.
-4. Review each account's plan in the newest `logs/franchise-manager YYYY-MM-DD N.log` file, then set its `dry_run: false` to enable updates.
+4. Review each account's plan in `logs/franchise-manager YYYY-MM-DD.log`, then set its `dry_run: false` to enable updates.
 
 Each enabled account needs a Plex `user_id` and a unique `output_collection`. Use the server account ID for `user_id`; the app also uses it to match webhook events. The app uses ID 1 for the server owner. If the account directory lists a different ID, set `plex_user_id` to that account's directory ID. The app passes the resolved directory account to PlexAPI, including for managed users. If an account cannot be found, its refresh is skipped until the next refresh. Collection membership is shared across the library, so each user needs a separate collection name. Verify the viewing state and Home visibility before enabling writes.
 
@@ -82,9 +82,9 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-Port 9123 is exposed on the Docker host. `./logs` is persistent. Each application/container start opens a new UTC-dated numbered log file, for example `franchise-manager 2026-12-16 1.log`. The `franchise-data` Docker volume stores the SQLite database across container replacements.
+Port 9123 is exposed on the Docker host. `./logs` is persistent. The app writes one log file per UTC date, for example `franchise-manager 2026-12-16.log`. Restarts append to the same day's file. The `franchise-data` Docker volume stores the SQLite database across container replacements.
 
-The first log entry on a new UTC day opens a new numbered file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates. Cleanup also removes the legacy `plex-franchise-manager.log` when its modification date has expired.
+The first log entry on a new UTC day opens that day's file. Cleanup runs at startup and on daily rollover. `retention_days: 3` keeps today and the previous two UTC dates. Cleanup also removes expired numbered logs and the legacy `plex-franchise-manager.log` when its modification date has expired. Existing numbered logs are left in place until they expire.
 
 For an existing SQLite file that the container can read but cannot write, set
 `cache.recover_readonly_database: true` to opt into a startup recovery. The app

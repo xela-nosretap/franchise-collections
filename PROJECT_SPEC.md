@@ -164,10 +164,10 @@ sort last, with deterministic franchise-title tie-breaking.
   collection changes, and errors.
 - Do not log Plex tokens, webhook secrets, or other credentials.
 
-Keep logs in persistent storage and retain files for 30 days. The
-implementation currently creates one UTC-dated, numbered log file per
-application start (for example, `franchise-manager 2026-12-16 1.log`),
-then removes expired files at startup.
+Keep logs in persistent storage and retain files for 30 days. Create one
+file per UTC day (for example, `franchise-manager 2026-12-16.log`) and append
+to it across application restarts. Remove expired files at startup and
+on daily rollover. Recognize older numbered log files for retention.
 
 ## 3. Event-driven operation
 
