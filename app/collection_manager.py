@@ -197,19 +197,33 @@ def synchronize(section: Any, scanned: list[tuple[str, list[Any], dict[str, bool
         logger.info("SORT TITLE UPDATED | collection=%r | sort_title=%r", config.settings.output_collection, sort_title)
 
     if desired:
+        # PlexAPI caches Collection.items() on the instance. Fetch a new
+        # collection after membership edits before comparing or moving items.
+        def fresh_output() -> Any:
+            matches = [c for c in section.collections() if _id(c) == _id(output)]
+            if len(matches) != 1:
+                raise SyncSafetyError("Could not reload the output collection")
+            return matches[0]
+
+        output = fresh_output()
+        if getattr(output, "collectionSort", None) != CUSTOM_COLLECTION_SORT:
+            output.sortUpdate(sort="custom")
+            output = fresh_output()
         ordered_output_items = output.items()
         output_by_id = {_id(item): item for item in ordered_output_items}
         if set(output_by_id) != set(desired):
             raise SyncSafetyError("Output membership after changes does not match the desired set")
         actual_order = [_id(item) for item in ordered_output_items]
         desired_order = list(desired)
-        if getattr(output, "collectionSort", None) != CUSTOM_COLLECTION_SORT:
-            output.sortUpdate(sort="custom")
         if actual_order != desired_order:
             previous = None
             for key in desired_order:
                 output.moveItem(output_by_id[key], after=previous)
                 previous = output_by_id[key]
+            actual_order = [_id(item) for item in fresh_output().items()]
+            if actual_order != desired_order:
+                raise SyncSafetyError("Plex did not apply the requested custom collection order")
+            logger.info("ORDER UPDATED | collection=%r | movies=%d", config.settings.output_collection, len(desired_order))
 
     if config.settings.publish_home:
         visible = [c for c in publish_section.collections() if str(c.title).strip().casefold() == config.settings.output_collection.strip().casefold()] if publish_section is not None else [output]
