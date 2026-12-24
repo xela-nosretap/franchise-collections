@@ -66,33 +66,39 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         server_uuid = server.get("uuid") if isinstance(server, dict) else None
         metadata = body.get("Metadata") or {}
         media_key = metadata.get("ratingKey") if isinstance(metadata, dict) else None
+        media_title = metadata.get("title") if isinstance(metadata, dict) else None
         try:
             user_id = int(account_id)
         except (TypeError, ValueError):
             user_id = None
         if user_id not in configured_user_ids:
-            logger.debug("Ignored webhook | reason=account mismatch | event=%s", event or "unknown")
+            logger.info("Webhook ignored | account=%r | account_id=%s | event=%s | media=%r | reason=account mismatch",
+                        account_label, account_id, event or "unknown", media_title or "unknown")
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
         if service.server_uuid and server_uuid != service.server_uuid:
-            logger.debug("Ignored webhook | reason=wrong server")
+            logger.info("Webhook ignored | account=%r | event=%s | media=%r | reason=wrong server",
+                        account_label, event or "unknown", media_title or "unknown")
             return JSONResponse({"status": "ignored", "reason": "wrong server"})
         if event not in RELEVANT_EVENTS:
-            logger.debug("Ignored webhook | event=%s", event or "unknown")
+            logger.debug("Webhook ignored | account=%r | event=%s | media=%r",
+                         account_label, event or "unknown", media_title or "unknown")
             return JSONResponse({"status": "ignored", "event": event or "unknown"})
 
         media_type = str(metadata.get("type", "")).casefold() if isinstance(metadata, dict) else ""
         if media_type != "movie":
-            logger.debug("Ignored webhook | event=%s | reason=not a movie | media_type=%s", event, media_type or "unknown")
+            logger.debug("Webhook ignored | account=%r | event=%s | media=%r | reason=not a movie | media_type=%s",
+                         account_label, event, media_title or "unknown", media_type or "unknown")
             return JSONResponse({"status": "ignored", "reason": "not a movie"})
 
         library_section_id = metadata.get("librarySectionID") if isinstance(metadata, dict) else None
         if config.plex.library_id is not None and str(library_section_id) != str(config.plex.library_id):
-            logger.debug("Ignored webhook | event=%s | reason=wrong library", event)
+            logger.debug("Webhook ignored | account=%r | event=%s | media=%r | reason=wrong library",
+                         account_label, event, media_title or "unknown")
             return JSONResponse({"status": "ignored", "reason": "wrong library"})
 
         service.enqueue(f"webhook:{event}", user_id, str(media_key) if media_key is not None else None)
         logger.info(
-            "%s | Webhook received event=%s media_type=%s library_section_id=%s account_id=%s server_uuid=%s media_key=%s",
+            "Webhook received | account=%r | account_id=%s | event=%s | media=%r | media_type=%s | library_section_id=%s | server_uuid=%s | media_key=%s",
             account_label,
             event,
             media_type,
