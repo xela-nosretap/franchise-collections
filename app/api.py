@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -30,7 +31,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         app.state.refresh_service = service
         service.start()
         service.enqueue("startup")
-        logger.info("Application started")
+        logger.info("Application started | version=%s", os.getenv("APP_VERSION", "unknown"))
         yield
         await service.stop()
 
