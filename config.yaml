@@ -10,6 +10,8 @@ accounts:
     enabled: true
     # Use the ID from PLEX SERVER ACCOUNTS; the owner uses 1.
     user_id: 1
+    # Plex webhooks use the Plex account ID for this owner account.
+    plex_user_id: 27351
     output_collection: Continue Watching - Franchises
     # Optional. Defaults to the collection name.
     # sort_title: "01 Continue Watching - Franchises"

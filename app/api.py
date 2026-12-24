@@ -24,7 +24,12 @@ def _secret_matches(candidate: str | None, secret: str | None) -> bool:
 
 def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> FastAPI:
     service = RefreshService(config, token)
-    configured_user_ids = {account.user_id for account in config.accounts}
+    webhook_user_ids = {
+        account_id: account.user_id
+        for account in config.accounts
+        for account_id in (account.user_id, account.plex_user_id)
+        if account_id is not None
+    }
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -72,7 +77,8 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
             user_id = int(account_id)
         except (TypeError, ValueError):
             user_id = None
-        if user_id not in configured_user_ids:
+        configured_user_id = webhook_user_ids.get(user_id)
+        if configured_user_id is None:
             logger.info("Webhook ignored | account=%r | account_id=%s | event=%s | media=%r | reason=account mismatch",
                         account_label, account_id, event or "unknown", media_title or "unknown")
             return JSONResponse({"status": "ignored", "reason": "account mismatch"})
@@ -97,7 +103,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
                          account_label, event, media_title or "unknown")
             return JSONResponse({"status": "ignored", "reason": "wrong library"})
 
-        service.enqueue(f"webhook:{event}", user_id, str(media_key) if media_key is not None else None)
+        service.enqueue(f"webhook:{event}", configured_user_id, str(media_key) if media_key is not None else None)
         logger.info(
             "Webhook received | account=%r | account_id=%s | event=%s | media=%r | media_type=%s | library_section_id=%s | server_uuid=%s | media_key=%s",
             account_label,
