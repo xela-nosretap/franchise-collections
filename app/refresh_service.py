@@ -87,6 +87,7 @@ class RefreshService:
         self._topology = None
         self._signature = None
         self._cached_at = 0.0
+        self._rescan_due = False
         self._plex_accounts_logged = False
         self._directory_logged = False
         self._paused_accounts: set[int] = set()
@@ -203,6 +204,9 @@ class RefreshService:
             # Retry failed accounts with a full reconciliation. Events received
             # while the worker was running remain in the pending dictionary.
             self._schedule_retries(set(errors), set(results))
+            if self._rescan_due:
+                self._rescan_due = False
+                self.enqueue("collection cache expired")
 
     def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
         self._paused_accounts.difference_update(pending)
@@ -219,7 +223,11 @@ class RefreshService:
         cache_expired = cache_age >= self.config.cache.collection_ttl_minutes * 60
         logger.debug("COLLECTION CACHE | present=%s | age_seconds=%.1f | expired=%s | forced=%s",
                      self._topology is not None, cache_age, cache_expired, force)
-        if force or self._topology is None or cache_expired:
+        # A full scan is slow. Apply watched movies using the expired cache first,
+        # then let the worker queue the scan as a separate refresh.
+        targeted = all(keys is not None for keys in pending.values())
+        self._rescan_due = cache_expired and targeted and not force and self._topology is not None
+        if force or self._topology is None or (cache_expired and not self._rescan_due):
             topology = scan_collections(section, self.config)
             signature = tuple((name, tuple(str(movie.ratingKey) for movie in movies), mode, repr(custom), labels)
                               for name, movies, _, mode, custom, labels in topology)
@@ -233,7 +241,7 @@ class RefreshService:
                 logger.info("Collection structure changed; reconciling all accounts")
             logger.debug("COLLECTION CACHE REFRESHED | collections=%d | changed=%s", len(topology), changed)
         else:
-            logger.debug("COLLECTION CACHE HIT | collections=%d", len(self._topology))
+            logger.debug("COLLECTION CACHE HIT | collections=%d | rescan_due=%s", len(self._topology), self._rescan_due)
         topology = self._topology
         results, errors = {}, {}
         users = None

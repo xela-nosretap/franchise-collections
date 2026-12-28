@@ -40,7 +40,7 @@ Each sync log shows `QUALIFYING MOVIES` and `SELECTED MOVIES`. Selected rows are
 
 ## Webhooks and manual refresh
 
-Configure Plex to send webhooks to `http(s)://HOST:9123/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` for movie items triggers a refresh; TV, music, and other media scrobbles are ignored. If `plex.library_id` is set, movie scrobbles from other library sections are ignored too. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
+Configure Plex to send webhooks to `http(s)://HOST:9123/webhook/plex/<WEBHOOK_SECRET>`. Plex delivers multipart form data with JSON in the `payload` field. Only `media.scrobble` for movie items triggers a refresh; TV, music, and other media scrobbles are ignored. Ignored webhooks are logged at `DEBUG` with the reason. If `plex.library_id` is set, movie scrobbles from other library sections are ignored too. Plex defines scrobble as playback beyond 90%; manual watched/unwatched changes should use the manual endpoint:
 
 ```sh
 curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
@@ -82,7 +82,7 @@ instance using the database. Recovery stops if SQLite sidecar files are present
 or the database changes during the snapshot. Keep the backup until you have
 confirmed the app works. The default is `false`.
 
-The shared collection structure is cached in memory. When a refresh occurs after the TTL, the app reads the structure again. If it changed, all accounts are reconciled. SQLite stores watched status and the last viewed time for each account and movie. A movie scrobble refreshes that movie's state for the affected account. Startup, manual refreshes and scheduled reconciliation read the account's library view to catch missed events and manual watch changes.
+The shared collection structure is cached in memory. When a full refresh occurs after the TTL, the app reads the structure again. A movie scrobble after the TTL updates the output from the cached structure first, then queues a refresh that reads the structure again. If it changed, all accounts are reconciled. SQLite stores watched status and the last viewed time for each account and movie. A movie scrobble refreshes that movie's state for the affected account. Startup, manual refreshes and scheduled reconciliation read the account's library view to catch missed events and manual watch changes.
 
 If a source movie is absent from an account's library listing, the app checks it individually. Movies still unavailable are logged under `UNAVAILABLE MOVIE` with their titles and rating keys. Franchises containing them are skipped and logged. Synchronization pauses if it would remove an existing output item from a skipped franchise. Full reconciliation checks availability again.
 

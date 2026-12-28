@@ -50,13 +50,17 @@ jobs:
 
       - name: Calculate daily version
         id: version
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          day="$(date -u +%Y.%m.%d)"
-          prefix="${day//./-}"
-          count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-image.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.name == "Publish Docker image") | .created_at' | awk -v prefix="$prefix" 'index($0, prefix) == 1 { n++ } END { print n+0 }')"
-          build=$((count + 1))
+          # Number this run by its position among the runs created on the same UTC day.
+          runs="repos/${GITHUB_REPOSITORY}/actions"
+          created="$(gh api "${runs}/runs/${GITHUB_RUN_ID}" --jq '.created_at[:10]')"
+          earlier="$(gh api --paginate "${runs}/workflows/publish-image.yml/runs?created=${created}&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number < ${GITHUB_RUN_NUMBER}) | .id" | wc -l)"
+          day="${created//-/.}"
+          build=$((earlier + 1))
           echo "value=${day}.${build}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
