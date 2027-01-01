@@ -39,7 +39,7 @@ def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
         raise ScanRequestError("Unable to enumerate source collections") from exc
 
     logger.debug("COLLECTION SCAN START | collections=%d", len(collections))
-    scanned = []
+    scanned: list[SourceCollection] = []
     ignored_label = config.settings.ignore_collection_label.strip().casefold()
     output_names = {account.output_collection.strip().casefold() for account in config.accounts} | set(config.excluded_outputs)
     default_mode = config.ordering.default

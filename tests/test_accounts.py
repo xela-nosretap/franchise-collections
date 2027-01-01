@@ -176,6 +176,24 @@ class HealthTests(unittest.TestCase):
             self.assertFalse(service.plex_connected)
 
 
+class QueueTests(unittest.TestCase):
+    def test_events_merge_into_pending_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = RefreshService(_make_config(str(Path(tmp) / "db.sqlite")), "token")
+            steps = (
+                (("webhook", 1, "10"), True, {1: {"10"}}),
+                (("webhook", 1, "10"), False, {1: {"10"}}),
+                (("webhook", 1, "11"), True, {1: {"10", "11"}}),
+                (("webhook", 99, "12"), False, {1: {"10", "11"}}),
+                (("manual",), True, {1: None}),
+                (("webhook", 1, "13"), False, {1: None}),
+            )
+            for args, accepted, pending in steps:
+                with self.subTest(args=args):
+                    self.assertEqual(service.enqueue(*args), accepted)
+                    self.assertEqual(service._pending, pending)
+
+
 class RetryTests(unittest.TestCase):
     def _service(self, tmp):
         return RefreshService(_make_config(str(Path(tmp) / "db.sqlite")), "token")

@@ -10,7 +10,7 @@ from typing import Any
 from plexapi.exceptions import NotFound
 
 from .collection_manager import SyncSafetyError, synchronize
-from .collection_scanner import ScanError, scan_collections
+from .collection_scanner import ScanError, SourceCollection, scan_collections
 from .config import AppConfig
 from .plex_client import PlexAccountNotFound, account_directory, connect, for_account, get_movie_section
 from .watch_history import watched_by_configured_account
@@ -84,8 +84,8 @@ class RefreshService:
         self._wake = asyncio.Event()
         self._worker: asyncio.Task | None = None
         self._timer: asyncio.Task | None = None
-        self._topology = None
-        self._signature = None
+        self._topology: list[SourceCollection] | None = None
+        self._signature: tuple[Any, ...] | None = None
         self._cached_at = 0.0
         self._rescan_due = False
         self._plex_accounts_logged = False
@@ -132,14 +132,17 @@ class RefreshService:
             if uid not in self._pending:
                 self._pending[uid] = keys
                 accepted = True
-            elif self._pending[uid] is not None:
-                if keys is None:
-                    self._pending[uid] = None
-                    accepted = True
-                else:
-                    before = len(self._pending[uid])
-                    self._pending[uid].update(keys)
-                    accepted |= len(self._pending[uid]) != before
+                continue
+            queued = self._pending[uid]
+            if queued is None:
+                continue
+            if keys is None:
+                self._pending[uid] = None
+                accepted = True
+            else:
+                before = len(queued)
+                queued.update(keys)
+                accepted |= len(queued) != before
         self._force |= force
         logger.debug("REFRESH QUEUE | pending_accounts=%d | force=%s | targeted=%s",
                      len(self._pending), self._force, movie_key is not None)

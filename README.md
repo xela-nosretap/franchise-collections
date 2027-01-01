@@ -95,6 +95,17 @@ cache:
 
 The TTL is checked when work runs. The reconciliation interval schedules a full refresh even when no webhooks arrive. Set both values in minutes.
 
+## Development
+
+GitHub runs these checks on every push to `main`. A new image is published only if they all pass. Use Python 3.12 to run them locally:
+
+```sh
+pip install -r requirements-dev.txt
+ruff check .
+mypy
+python -m pytest
+```
+
 ## Current verification limits
 
 The app reads `isWatched` and `lastViewedAt` in each switched account's Plex session. Confirm these values against your server before disabling dry-run. A missing timestamp sorts last. Plex webhook scrobble is playback-threshold based and may miss manual watched changes. Collection visibility and Home promotion can vary by account and server permissions.

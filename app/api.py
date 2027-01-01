@@ -77,7 +77,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         media_key = metadata.get("ratingKey") if isinstance(metadata, dict) else None
         media_title = metadata.get("title") if isinstance(metadata, dict) else None
         try:
-            user_id = int(account_id)
+            user_id = int(account_id) if account_id is not None else None
         except (TypeError, ValueError):
             user_id = None
         media_type = str(metadata.get("type", "")).casefold() if isinstance(metadata, dict) else ""
@@ -97,7 +97,7 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
 
         if event not in RELEVANT_EVENTS:
             return ignored("event not handled")
-        configured_user_id = webhook_user_ids.get(user_id)
+        configured_user_id = webhook_user_ids.get(user_id) if user_id is not None else None
         if configured_user_id is None:
             return ignored("account mismatch")
         if service.server_uuid and server_uuid != service.server_uuid:

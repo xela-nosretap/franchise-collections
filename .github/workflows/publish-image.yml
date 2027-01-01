@@ -22,15 +22,36 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pytest httpx
+        run: pip install -r requirements-dev.txt
 
       - name: Check syntax and run tests
         run: |
           python -m compileall -q app tests
           python -m pytest -q
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run ruff
+        run: ruff check --output-format=github .
+
+      - name: Run mypy
+        if: ${{ !cancelled() }}
+        run: mypy
+
   publish:
-    needs: test
+    needs: [test, lint]
     runs-on: ubuntu-latest
     concurrency:
       group: daily-image-version

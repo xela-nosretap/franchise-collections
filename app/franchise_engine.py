@@ -25,12 +25,12 @@ def choose_recommendation(collection_name: str, movies: Iterable[Any], watched: 
     if not any(watched.get(key, False) for key in keys):
         logger.debug("RECOMMENDATION SKIPPED | reason=no watched movies | movies=%d", len(keys))
         return None
-    next_movie = next((item for item, key in zip(ordered, keys) if not watched.get(key, False)), None)
+    next_movie = next((item for item, key in zip(ordered, keys, strict=True) if not watched.get(key, False)), None)
     if next_movie is None:
         logger.debug("RECOMMENDATION SKIPPED | reason=all watched | movies=%d", len(keys))
         return None
     viewed_dates = []
-    for item, key in zip(ordered, keys):
+    for item, key in zip(ordered, keys, strict=True):
         if not watched.get(key, False):
             continue
         value = watched_dates.get(key) if watched_dates is not None else getattr(item, "lastViewedAt", None)
