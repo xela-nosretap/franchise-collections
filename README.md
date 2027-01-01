@@ -9,7 +9,9 @@ Maintains a Plex movie collection for each configured user, containing the next 
 3. Start with each account's `dry_run: true`. The startup log lists server account IDs under `PLEX SERVER ACCOUNTS`.
 4. Review each account's plan in `logs/franchise-manager YYYY-MM-DD.log`, then set its `dry_run: false` to enable updates.
 
-Each enabled account needs a Plex `user_id` and a unique `output_collection`. Use the server account ID for `user_id`; the app also uses it to match webhook events. The app uses ID 1 for the server owner. Collection membership is shared across the library, so each user needs a separate collection name. Verify the viewing state and Home visibility before enabling writes.
+Each enabled account needs a Plex server `user_id` and a unique `output_collection`. Collection membership is shared across the library, so each user needs a separate collection name. Verify the viewing state and Home visibility before enabling writes.
+
+For the server owner, set `user_id: 1`. On the first refresh the app uses the owner's token to look up the Plex.tv account ID and accepts either ID in webhooks. If Plex.tv is unavailable, local refreshes can continue and the lookup retries on the next refresh. An explicit `plex_user_id` overrides discovery.
 
 ```yaml
 accounts:

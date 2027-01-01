@@ -102,6 +102,40 @@ class RefreshAccountTests(unittest.TestCase):
         ):
             return service, service._refresh_batch(pending, False)
 
+    def test_owner_discovery_retries_and_routes_webhooks_to_local_account(self):
+        import json
+
+        from fastapi.testclient import TestClient
+        from app.api import create_app
+
+        owner = self._server({1}, users=(20,), sessions={20: self._server({2}, token="sam")})
+        app = create_app(self.config, "token", "secret")
+        with (
+            patch("app.api.RefreshService.start"),
+            TestClient(app) as client,
+            patch("app.refresh_service.connect", return_value=owner),
+            patch("app.refresh_service.get_movie_section", return_value=owner.section),
+            patch.object(owner, "myPlexAccount", side_effect=[
+                ConnectionError("offline"), owner.myPlexAccount(), SimpleNamespace(id="45678"),
+            ]) as lookup,
+        ):
+            service = app.state.refresh_service
+            for expected in (None, 45678, 45678):
+                results, errors = service._refresh_batch({1: None}, False)
+                self.assertIn(1, results)
+                self.assertFalse(errors)
+                self.assertEqual(service.owner_plex_id, expected)
+            # Two owner lookups and one shared-user directory lookup at startup.
+            self.assertEqual(lookup.call_count, 3)
+            for incoming, local in ((45678, 1), (1, 1), (20, 20)):
+                service._pending.clear()
+                payload = {"event": "media.scrobble", "Account": {"id": incoming},
+                           "Server": {"uuid": owner.machineIdentifier},
+                           "Metadata": {"type": "movie", "ratingKey": "2"}}
+                response = client.post("/webhook/plex/secret", data={"payload": json.dumps(payload)})
+                self.assertEqual(response.json()["status"], "queued")
+                self.assertEqual(service._pending, {local: {"2"}})
+
     def test_each_account_uses_its_own_watch_state(self):
         sam = self._server({1, 2}, token="sam")
         owner = self._server({1}, users=(20,), sessions={20: sam})

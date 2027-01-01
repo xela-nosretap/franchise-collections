@@ -98,6 +98,8 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
         if event not in RELEVANT_EVENTS:
             return ignored("event not handled")
         configured_user_id = webhook_user_ids.get(user_id) if user_id is not None else None
+        if configured_user_id is None and user_id is not None and user_id == service.owner_plex_id:
+            configured_user_id = 1
         if configured_user_id is None:
             return ignored("account mismatch")
         if service.server_uuid and server_uuid != service.server_uuid:

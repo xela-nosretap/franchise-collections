@@ -18,7 +18,7 @@ def account_directory(server: PlexServer):
 
 
 def for_account(server: PlexServer, user_id: int, plex_user_id: int | None = None, users=None) -> PlexServer:
-    # Plex uses account ID 1 for the server owner in webhook payloads.
+    # Local account 1 uses the owner session directly.
     if user_id == 1:
         return server
     lookup_id = plex_user_id if plex_user_id is not None else user_id

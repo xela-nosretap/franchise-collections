@@ -102,6 +102,7 @@ class RefreshService:
         self.last_success: dict[int, datetime] = {}
         self.plex_connected = False
         self.server_uuid: str | None = None
+        self.owner_plex_id: int | None = None
         self.is_refreshing = False
 
     def start(self) -> None:
@@ -233,8 +234,22 @@ class RefreshService:
         self.plex_connected = True
         if self.server_uuid != server.machineIdentifier:
             self._topology, self._signature = None, None
+            self.owner_plex_id = None
         self.server_uuid = server.machineIdentifier
         self._log_plex_accounts(server)
+        owner = self._accounts.get(1)
+        if owner and owner.plex_user_id is None and self.owner_plex_id is None:
+            # The configured token belongs to the server owner. Plex.tv uses
+            # a different ID from the local history and system account APIs.
+            try:
+                plex_id = int(server.myPlexAccount().id)
+                if plex_id <= 0:
+                    raise ValueError("Invalid Plex account ID")
+            except Exception:
+                logger.warning("Owner webhook ID lookup failed. Retrying on the next refresh.")
+            else:
+                self.owner_plex_id = plex_id
+                logger.info("OWNER WEBHOOK | user_id=1 | plex_user_id=%s", plex_id)
         section = get_movie_section(server, self.config)
         scope = f"{server.machineIdentifier}:{section.key}"
         cache_age = time.monotonic() - self._cached_at
