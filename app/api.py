@@ -148,11 +148,23 @@ def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> Fas
                 }
                 for uid, report in service.last_result.items()
             }
+        accounts = {}
+        for account in config.accounts:
+            uid = account.user_id
+            error = service.account_errors.get(uid)
+            success = service.last_success.get(uid)
+            accounts[str(uid)] = {
+                "name": account.name,
+                "status": "error" if error else "ok" if success else "pending",
+                "last_success": success.isoformat(timespec="seconds") if success else None,
+                "error": error,
+            }
         return {
             "status": "ok" if healthy else "degraded",
             "plex_connected": service.plex_connected,
             "refresh_in_progress": service.is_refreshing,
             "last_error": service.last_error,
+            "accounts": accounts,
             "last_refresh_summary": summary,
         }
 

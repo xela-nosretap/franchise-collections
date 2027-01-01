@@ -65,7 +65,8 @@ class RefreshServiceTests(unittest.TestCase):
                     service.enqueue("startup")
                     await asyncio.sleep(0.05)
                     self.assertFalse(service._worker.done())
-                    self.assertEqual(service.last_error, "plex down")
+                    self.assertEqual(service.last_error, "1: plex down")
+                    self.assertFalse(service.plex_connected)
                     self.assertIn(1, service._retries)
                     self.assertIsNotNone(service._retry_handle)
                     await service.stop()
@@ -239,6 +240,11 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(
                     res.json()["last_refresh_summary"],
                     {"1": {"recommendations": 1, "add": 1, "remove": 0, "dry_run": True}},
+                )
+
+                self.assertEqual(
+                    res.json()["accounts"],
+                    {"1": {"name": "Primary", "status": "pending", "last_success": None, "error": None}},
                 )
 
                 # Empty Bearer header must not clobber a valid X-Refresh-Token.

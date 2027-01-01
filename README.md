@@ -48,7 +48,7 @@ curl -X POST http://HOST:9123/refresh -H 'X-Refresh-Token: YOUR_WEBHOOK_SECRET'
 
 Both endpoints require the secret. Keep this service on a trusted network or behind a reverse proxy with suitable access controls. Do not publish the webhook URL or secret. Plex webhooks require Plex Pass for the server owner/admin, are configured per Plex account, and may not cover manual watch-state edits.
 
-The receiver queues the affected account and movie. One worker combines bursts by account and processes updates serially. Events arriving during a refresh remain pending. Startup and manual refreshes reconcile all enabled accounts. Failed accounts are queued again after a delay. `/health` reports connectivity and the latest refresh error.
+The receiver queues the affected account and movie. One worker combines bursts by account and processes updates serially. Events arriving during a refresh remain pending. Startup and manual refreshes reconcile all enabled accounts. Failed accounts are queued again after a delay. `/health` reports connectivity and, for each enabled account, its status (`ok`, `error` or `pending`), last successful refresh (UTC) and current error. The overall `status` is `degraded` while any account has an error. It always returns HTTP 200 so that a Plex outage does not mark the container unhealthy.
 
 ## Safety and collection visibility
 

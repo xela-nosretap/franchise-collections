@@ -118,6 +118,64 @@ class RefreshAccountTests(unittest.TestCase):
         self.assertEqual(service._paused_accounts, {20})
 
 
+class HealthTests(unittest.TestCase):
+    def test_one_account_succeeding_does_not_hide_another_failing(self):
+        from fastapi.testclient import TestClient
+
+        from app.api import create_app
+        from app.collection_manager import SyncReport
+
+        report = SyncReport(True, False, (), (), (), 0, False)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = _make_config(str(Path(tmp) / "db.sqlite"))
+            sam = AccountConfig("Sam", 20, "Continue Watching - Sam", True, 5, False)
+            app = create_app(replace(config, accounts=(*config.accounts, sam)), "token", "secret")
+            with patch("app.api.RefreshService.start"), TestClient(app) as client:
+                service = app.state.refresh_service
+                service.plex_connected = True
+
+                def health():
+                    body = client.get("/health").json()
+                    return body, {uid: entry["status"] for uid, entry in body["accounts"].items()}
+
+                self.assertEqual(health()[1], {"1": "pending", "20": "pending"})
+
+                service._record_outcome({1: report}, {20: "no session"})
+                service._record_outcome({1: report}, {})
+                body, statuses = health()
+                self.assertEqual(statuses, {"1": "ok", "20": "error"})
+                self.assertEqual((body["status"], body["last_error"]), ("degraded", "20: no session"))
+                self.assertEqual(body["accounts"]["20"]["error"], "no session")
+                self.assertIsNotNone(body["accounts"]["1"]["last_success"])
+
+                service._record_outcome({20: report}, {})
+                body, statuses = health()
+                self.assertEqual(statuses, {"1": "ok", "20": "ok"})
+                self.assertEqual((body["status"], body["last_error"]), ("ok", None))
+                self.assertEqual(set(body["last_refresh_summary"]), {"1", "20"})
+
+                # A later failure keeps the time of the last success.
+                service._record_outcome({}, {20: ""})
+                body, statuses = health()
+                self.assertEqual((body["status"], statuses["20"]), ("degraded", "error"))
+                self.assertIsNotNone(body["accounts"]["20"]["last_success"])
+
+    def test_plex_stays_connected_while_a_refresh_reconnects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service = RefreshService(_make_config(str(Path(tmp) / "db.sqlite")), "token")
+            service.plex_connected = True
+            seen = []
+
+            def connecting(*args):
+                seen.append(service.plex_connected)
+                raise ConnectionError("down")
+
+            with patch("app.refresh_service.connect", side_effect=connecting), self.assertRaises(ConnectionError):
+                service._refresh_batch({1: None}, False)
+            self.assertEqual(seen, [True])
+            self.assertFalse(service.plex_connected)
+
+
 class RetryTests(unittest.TestCase):
     def _service(self, tmp):
         return RefreshService(_make_config(str(Path(tmp) / "db.sqlite")), "token")

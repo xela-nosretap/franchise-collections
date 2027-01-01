@@ -97,6 +97,9 @@ class RefreshService:
         self._missing_history: dict[int, set[str]] = {}
         self.last_result: dict[int, Any] | None = None
         self.last_error: str | None = None
+        # Latest outcome per account, kept until that account is refreshed again.
+        self.account_errors: dict[int, str] = {}
+        self.last_success: dict[int, datetime] = {}
         self.plex_connected = False
         self.server_uuid: str | None = None
         self.is_refreshing = False
@@ -188,19 +191,16 @@ class RefreshService:
             errors: dict[int, str] = {}
             try:
                 results, errors = await asyncio.to_thread(self._refresh_batch, pending, force)
-                self.last_result = results
-                self.last_error = "; ".join(f"{uid}: {error}" for uid, error in errors.items()) or None
             except (ScanError, SyncSafetyError) as exc:
                 logger.error("Refresh paused: %s", exc)
                 self._paused_accounts.update(pending)
                 results, errors = {}, {uid: str(exc) for uid in pending}
-                self.last_error = str(exc)
             except Exception as exc:
                 logger.exception("Refresh batch failed")
-                self.last_error = str(exc)
                 results, errors = {}, {uid: str(exc) for uid in pending}
             finally:
                 self.is_refreshing = False
+            self._record_outcome(results, errors)
             # Retry failed accounts with a full reconciliation. Events received
             # while the worker was running remain in the pending dictionary.
             self._schedule_retries(set(errors), set(results))
@@ -208,10 +208,25 @@ class RefreshService:
                 self._rescan_due = False
                 self.enqueue("collection cache expired")
 
+    def _record_outcome(self, results: dict[int, Any], errors: dict[int, str]) -> None:
+        """Merge a batch into the status of each account it covered."""
+        now = datetime.now(timezone.utc)
+        for uid in results:
+            self.account_errors.pop(uid, None)
+            self.last_success[uid] = now
+        # Some exceptions have no message, but must still be reported.
+        self.account_errors.update({uid: error or "unknown error" for uid, error in errors.items()})
+        if results:
+            self.last_result = {**(self.last_result or {}), **results}
+        self.last_error = "; ".join(f"{uid}: {error}" for uid, error in sorted(self.account_errors.items())) or None
+
     def _refresh_batch(self, pending: dict[int, set[str] | None], force: bool):
         self._paused_accounts.difference_update(pending)
-        self.plex_connected = False
-        server = connect(self.config, self.token)
+        try:
+            server = connect(self.config, self.token)
+        except Exception:
+            self.plex_connected = False
+            raise
         self.plex_connected = True
         if self.server_uuid != server.machineIdentifier:
             self._topology, self._signature = None, None
