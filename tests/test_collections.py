@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from app.collection_manager import IncompleteCollectionError, synchronize
+from app.collection_manager import IncompleteCollectionError, SyncSafetyError, synchronize
 from app.collection_scanner import ScanError, scan_collections
 from tests.test_service import _make_config
 
@@ -89,6 +89,65 @@ class CollectionTests(unittest.TestCase):
         with self.assertRaises(IncompleteCollectionError):
             self._sync(dry_run=False, protected={"9"})
         self.assertEqual(self.keys, [9, 2])
+
+
+class CreateAndPublishTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.config = _make_config(str(Path(tmp.name) / "db.sqlite"))
+        self.collections = []
+        self.created_with = []
+        self.promotions = 0
+        self.hub = SimpleNamespace(promotedToOwnHome=False, promoteHome=self._promote)
+        self.section = SimpleNamespace(
+            collections=lambda: list(self.collections),
+            createCollection=self._create,
+            search=lambda maxresults: [movie(99)],
+        )
+
+    def _promote(self):
+        self.promotions += 1
+        self.hub.promotedToOwnHome = True
+
+    def _create(self, title, items):
+        self.created_with.append([m.ratingKey for m in items])
+        collection = FakeCollection(title, items)
+        collection.visibility = lambda: self.hub
+        self.collections.append(collection)
+        return collection
+
+    def _sync(self, watched, dry_run=False, publish_home=False, publish_section=None):
+        settings = replace(self.config.settings, output_collection="Continue Watching",
+                           dry_run=dry_run, publish_home=publish_home)
+        scanned = [("A", [movie(1), movie(2)], {"1": watched, "2": False}, "release_date", None)]
+        return synchronize(self.section, scanned, replace(self.config, settings=settings), {},
+                           publish_section=publish_section)
+
+    def test_missing_output_is_created_with_recommendations(self):
+        report = self._sync(watched=True)
+        self.assertTrue(report.created)
+        self.assertEqual([m.ratingKey for m in self.collections[0].members], [2])
+
+    def test_empty_output_is_created_without_keeping_the_seed_movie(self):
+        report = self._sync(watched=False)
+        self.assertTrue(report.created)
+        self.assertEqual(self.created_with, [[99]])
+        self.assertEqual(self.collections[0].members, [])
+
+    def test_dry_run_neither_creates_nor_publishes(self):
+        self._sync(watched=True, dry_run=True, publish_home=True)
+        self.assertEqual((self.collections, self.promotions), ([], 0))
+
+    def test_home_is_promoted_once(self):
+        for _ in range(2):
+            self.assertTrue(self._sync(watched=True, publish_home=True, publish_section=self.section).published_home)
+        self.assertEqual(self.promotions, 1)
+
+    def test_publishing_requires_visibility_in_the_account_session(self):
+        with self.assertRaises(SyncSafetyError):
+            self._sync(watched=True, publish_home=True, publish_section=SimpleNamespace(collections=lambda: []))
+        self.assertEqual(self.promotions, 0)
 
 
 if __name__ == "__main__":

@@ -211,6 +211,7 @@ class ApiTests(unittest.TestCase):
                     self.assertIn(f"reason={reason}", record.getMessage())
 
                 self.assertEqual(client.post("/webhook/plex/wrong", data={"payload": "{}"}).status_code, 401)
+                self.assertEqual(client.post("/webhook/plex/%C3%A9", data={"payload": "{}"}).status_code, 401)
                 self.assertEqual(client.post("/webhook/plex/secret123", data={"payload": "{"}).status_code, 400)
 
     def test_health_degraded_and_bearer_fallback(self):

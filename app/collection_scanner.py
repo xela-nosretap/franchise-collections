@@ -12,7 +12,11 @@ SourceCollection = tuple[str, list[Any], dict[str, bool], str, list[Any] | None,
 
 
 class ScanError(RuntimeError):
-    pass
+    """The scan returned data that is unsafe to use; automatic retries pause."""
+
+
+class ScanRequestError(RuntimeError):
+    """A Plex request failed during the scan; the refresh is retried."""
 
 
 def _labels(collection: Any) -> list[str]:
@@ -32,7 +36,7 @@ def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
     try:
         collections = section.collections()
     except Exception as exc:
-        raise ScanError("Unable to enumerate source collections") from exc
+        raise ScanRequestError("Unable to enumerate source collections") from exc
 
     logger.debug("COLLECTION SCAN START | collections=%d", len(collections))
     scanned = []
@@ -51,7 +55,7 @@ def scan_collections(section: Any, config: AppConfig) -> list[SourceCollection]:
         try:
             movies = collection.items()
         except Exception as exc:
-            raise ScanError(f"Unable to read members of collection {name!r}") from exc
+            raise ScanRequestError(f"Unable to read members of collection {name!r}") from exc
         expected = getattr(collection, "childCount", None)
         if expected is not None and int(expected) != len(movies):
             raise ScanError(f"Incomplete member list for collection {name!r}: expected {expected}, got {len(movies)}")

@@ -19,7 +19,10 @@ RELEVANT_EVENTS = {"media.scrobble"}
 
 
 def _secret_matches(candidate: str | None, secret: str | None) -> bool:
-    return bool(candidate and secret and hmac.compare_digest(candidate, secret))
+    if not candidate or not secret:
+        return False
+    # compare_digest rejects non-ASCII strings, so compare bytes.
+    return hmac.compare_digest(candidate.encode("utf-8"), secret.encode("utf-8"))
 
 
 def create_app(config: AppConfig, token: str, webhook_secret: str | None) -> FastAPI:
